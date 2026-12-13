@@ -170,6 +170,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         // WNYUN: 固定为「聊天 / 搜索 / 设置 / 个人信息」四栏，隐藏 News/Contacts/Calls
         newsTabShown = false;
         callsTabShown = false;
+        // WNYUN: 禁止手势滑到原「联系人」页（该页已改造为「搜索」入口）
+        wnyunBlockedScrollPosition = 1;
 
         Bulletin.Delegate delegate = new Bulletin.Delegate() {
             @Override
