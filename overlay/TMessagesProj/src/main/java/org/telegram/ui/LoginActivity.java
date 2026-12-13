@@ -1183,6 +1183,23 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        if (requestCode == WNYUN_REQUEST_SESSION || requestCode == WNYUN_REQUEST_TDATA) {
+            if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
+                needHideProgress(true);
+                return;
+            }
+            final android.net.Uri uri = data.getData();
+            if (requestCode == WNYUN_REQUEST_TDATA) {
+                // tdata 目录：目前仅做识别与提示（解密未实现）
+                String path = uri.getPath();
+                showWnyunImportResult("已选择 tdata 目录：\n" + path
+                        + "\n\ntdata 为桌面版加密格式，需先解密出 auth_key 才能登录（详见说明）。", false);
+                return;
+            }
+            needShowProgress(0, false);
+            WnyunLoginImport.importFromUri(getContext(), uri, LoginActivity.this);
+            return;
+        }
         LoginActivityRegisterView registerView = (LoginActivityRegisterView) views[VIEW_REGISTER];
         if (registerView != null) {
             registerView.imageUpdater.onActivityResult(requestCode, resultCode, data);
@@ -1628,6 +1645,60 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             editor.commit();
         } catch (Exception e) {
             FileLog.e(e);
+        }
+    }
+
+    private static final int WNYUN_REQUEST_SESSION = 9001;
+    private static final int WNYUN_REQUEST_TDATA = 9002;
+
+    /** WNYUN: 弹出「选择 session 文件 / 选择 tdata 文件夹」菜单。 */
+    public void showWnyunImportPicker() {
+        if (getParentActivity() == null) {
+            return;
+        }
+        final org.telegram.ui.ActionBar.BottomSheet.Builder builder =
+                new org.telegram.ui.ActionBar.BottomSheet.Builder(getParentActivity());
+        builder.setTitle("导入登录");
+        CharSequence[] items = new CharSequence[]{
+                "选择 .session 文件",
+                "选择 tdata 文件夹",
+                "查看说明"
+        };
+        builder.setItems(items, (dialog, which) -> {
+            if (which == 0) {
+                openWnyunFilePicker();
+            } else if (which == 1) {
+                openWnyunFolderPicker();
+            } else {
+                showWnyunImportResult(
+                        "使用说明：\n"
+                        + "1) .session：选择 Telethon/Pyrogram 导出的 .session 文件，选中后自动登录。\n"
+                        + "2) tdata：选择桌面版导出的 tdata 文件夹；tdata 为加密格式，需先解密（详见文档）。\n"
+                        + "3) 也支持把文件放到：\n" + getContext().getExternalFilesDir(null) + "/import/", false);
+            }
+        });
+        showDialog(builder.create());
+    }
+
+    private void openWnyunFilePicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.setType("*/*");
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(intent, WNYUN_REQUEST_SESSION);
+        } catch (Throwable t) {
+            FileLog.e(t);
+            showWnyunImportResult("无法打开文件管理器", false);
+        }
+    }
+
+    private void openWnyunFolderPicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            startActivityForResult(intent, WNYUN_REQUEST_TDATA);
+        } catch (Throwable t) {
+            FileLog.e(t);
+            showWnyunImportResult("无法打开文件夹选择器", false);
         }
     }
 
@@ -2121,10 +2192,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             importButton.setGravity(Gravity.CENTER);
             ThemeBind.textColor(importButton, Theme.key_windowBackgroundWhiteBlueText4);
             importButton.setPadding(dp(8), dp(12), dp(8), dp(12));
-            importButton.setOnClickListener(v -> {
-                needShowProgress(0, false);
-                WnyunLoginImport.importAndLogin(getContext(), LoginActivity.this);
-            });
+            importButton.setOnClickListener(v -> showWnyunImportPicker());
             addView(importButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 0, 32, 0));
 
             countryButton = new TextViewSwitcher(context);

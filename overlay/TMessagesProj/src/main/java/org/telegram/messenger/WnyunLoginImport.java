@@ -31,7 +31,95 @@ public final class WnyunLoginImport {
     private WnyunLoginImport() {
     }
 
-    /** 扫描并尽力导入；成功后通过 LoginActivity 跳主界面。 */
+    /** 入口：让用户从系统文件管理器选择 .session 或 tdata。 */
+    public static void pickAndImport(LoginActivity activity) {
+        activity.showWnyunImportPicker();
+    }
+
+    /** 用户从文件管理器选中文件后调用（fileUri 可能是 .session，也可能是 tdata 里的文件）。 */
+    public static void importFromUri(Context context, android.net.Uri uri, LoginActivity activity) {
+        if (uri == null) {
+            activity.showWnyunImportResult("未选择文件", false);
+            return;
+        }
+        File local = copyUriToTemp(context, uri);
+        if (local == null) {
+            activity.showWnyunImportResult("无法读取所选文件（权限或格式问题）", false);
+            return;
+        }
+        if (local.getName().toLowerCase().endsWith(".session")) {
+            SessionData data = parseSession(local);
+            if (data == null) {
+                activity.showWnyunImportResult("● " + displayName(uri)
+                        + "\n  解析失败：不是有效的 Telethon/Pyrogram session（需含 sessions 表与 256 字节 auth_key）", false);
+                return;
+            }
+            applySession(activity, displayName(uri), data);
+        } else {
+            // 选中的是 tdata 目录里的文件：尝试以其父目录当作 tdata
+            File parent = local.getParentFile();
+            if (parent != null && hasTdataMarkers(parent)) {
+                activity.showWnyunImportResult(tdataSummary(parent), false);
+            } else {
+                activity.showWnyunImportResult("● " + displayName(uri)
+                        + "\n  不是 .session 文件；tdata 需选择整个 tdata 文件夹（见下方说明）", false);
+            }
+        }
+    }
+
+    /** 把 SAF 返回的 Uri 复制到临时文件，便于 SQLite 只读打开。 */
+    private static File copyUriToTemp(Context context, android.net.Uri uri) {
+        java.io.InputStream in = null;
+        java.io.FileOutputStream out = null;
+        try {
+            in = context.getContentResolver().openInputStream(uri);
+            if (in == null) return null;
+            String name = displayName(uri);
+            if (!name.toLowerCase().endsWith(".session")) name = name + ".session";
+            File tmp = new File(context.getCacheDir(), "wnyimport_" + System.currentTimeMillis() + "_" + name);
+            out = new java.io.FileOutputStream(tmp);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            out.flush();
+            return tmp;
+        } catch (Throwable t) {
+            FileLog.e("WNYUN copyUri: " + t);
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (Throwable ignored) {}
+            if (out != null) try { out.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 取 Uri 的显示名。 */
+    private static String displayName(android.net.Uri uri) {
+        try {
+            android.database.Cursor c = ApplicationLoader.applicationContext.getContentResolver()
+                    .query(uri, null, null, null, null);
+            if (c != null) {
+                try {
+                    if (c.moveToFirst()) {
+                        int idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (idx >= 0) {
+                            String n = c.getString(idx);
+                            if (n != null && n.length() > 0) return n;
+                        }
+                    }
+                } finally { c.close(); }
+            }
+            String seg = uri.getLastPathSegment();
+            return seg != null ? seg : "所选文件";
+        } catch (Throwable t) {
+            return "所选文件";
+        }
+    }
+
+    private static boolean hasTdataMarkers(File dir) {
+        return new File(dir, "key_datas").exists();
+    }
+
+    /** 扫描并尽力导入（保留：自动扫描旧目录，兼容已把文件放好的用户）。 */
     public static void importAndLogin(Context context, LoginActivity activity) {
         File dir = importDir(context);
         File sessionFile = findFirstSession(dir);

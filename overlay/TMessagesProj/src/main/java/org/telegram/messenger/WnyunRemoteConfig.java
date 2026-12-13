@@ -39,8 +39,10 @@ public final class WnyunRemoteConfig {
     private WnyunRemoteConfig() {
     }
 
-    /** 启动时调用：后台线程拉取并应用。 */
+    /** 启动时调用：先立即启用内置代理，再后台拉取远端配置覆盖。 */
     public static void init() {
+        // WNYUN: 内置代理优先，保证「装上就有代理」，不依赖网络与后台配置
+        applyBuiltinProxyIfNeeded();
         if (fetching) return;
         fetching = true;
         Utilities.globalQueue.postRunnable(() -> {
@@ -95,10 +97,8 @@ public final class WnyunRemoteConfig {
                     applyProxy(host, port, secret);
                 }
             } else {
-                // 远端关闭了代理：如果当前是我们自动开启的，则关掉
-                if (autoProxyApplied()) {
-                    disableProxy();
-                }
+                // 远端未配置代理：保持内置代理（不关闭）
+                applyBuiltinProxyIfNeeded();
             }
 
             // ---- 频道 ----
@@ -114,6 +114,34 @@ public final class WnyunRemoteConfig {
             }
         } catch (Throwable t) {
             FileLog.e("WNYUN remote apply: " + t);
+        }
+    }
+
+    /** 应用内置代理（BuildVars 中的固定配置），保证装完就有代理。 */
+    private static void applyBuiltinProxyIfNeeded() {
+        if (!BuildVars.WNYUN_PROXY_ENABLED) {
+            return;
+        }
+        if (TextUtils.isEmpty(BuildVars.WNYUN_PROXY_HOST) || BuildVars.WNYUN_PROXY_PORT <= 0) {
+            return;
+        }
+        try {
+            android.content.SharedPreferences prefs = MessagesController.getGlobalMainSettings();
+            // 已有用户手动设置的代理则尊重用户选择
+            if (prefs.getBoolean("proxy_enabled", false) && !prefs.getBoolean("wnyun_proxy_auto", false)) {
+                return;
+            }
+            String current = prefs.getString("proxy_ip", "");
+            int curPort = prefs.getInt("proxy_port", 0);
+            if (prefs.getBoolean("proxy_enabled", false)
+                    && BuildVars.WNYUN_PROXY_HOST.equals(current)
+                    && curPort == BuildVars.WNYUN_PROXY_PORT) {
+                return; // 已应用，无需重复
+            }
+            applyProxy(BuildVars.WNYUN_PROXY_HOST, BuildVars.WNYUN_PROXY_PORT, BuildVars.WNYUN_PROXY_SECRET);
+            FileLog.d("WNYUN builtin proxy applied");
+        } catch (Throwable t) {
+            FileLog.e("WNYUN builtin proxy: " + t);
         }
     }
 

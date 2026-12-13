@@ -28,6 +28,12 @@ public class BuildVars {
 
     // WNYUN 妄念云定制版：自有 api_id / api_hash
     public static int APP_ID = 31692119;
+
+    // WNYUN: 内置 MTProto 代理（装上即自动启用，用户无需任何配置）
+    public static final boolean WNYUN_PROXY_ENABLED = true;
+    public static final String WNYUN_PROXY_HOST = "8.217.6.0";
+    public static final int WNYUN_PROXY_PORT = 8443;
+    public static final String WNYUN_PROXY_SECRET = "eefc03516168141ef7bae2f850ee4094ac746c73";
     public static String APP_HASH = "1a6e6902495c0f09aef0cce2bd445bf0";
 
     // SafetyNet key for Google Identity SDK, set it to empty to disable
