@@ -6,7 +6,7 @@
 
 | # | 目标 | 文件 | 改动 |
 |---|---|---|---|
-| 1 | 自有 api_id/hash | `TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java` | `APP_ID=31692119`，`APP_HASH=1a6e6902495c0f09aef0cce2bd445bf0`；`SUPPORTS_PASSKEYS/SUPPORTS_FPNV=false`；`CHECK_UPDATES=false` |
+| 1 | 自有 api_id/hash | `TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java` | 已配置自有 api_id/api_hash（具体值不在此文档记录）；`SUPPORTS_PASSKEYS/SUPPORTS_FPNV=false`；`CHECK_UPDATES=false` |
 | 2 | 改名「妄念云定制版」 | `TMessagesProj/src/main/res/values/strings.xml` | `AppName`/`AppNameBeta` 改为「妄念云定制版」/「妄念云定制版 Beta」 |
 | 3 | 包名 | `gradle.properties` | `APP_PACKAGE=com.wnyun.tg` |
 | 4 | 规避 google-services 报错 | `TMessagesProj_App/build.gradle`、`TMessagesProj/build.gradle`、`TMessagesProj_AppStandalone/build.gradle`、`TMessagesProj_AppHuawei/build.gradle` | 注释 `apply plugin: 'com.google.gms.google-services'` |
@@ -108,3 +108,10 @@
 后台「代理链接生成器」填 host/port/secret → 生成网页链接，发到频道即可。
 `/proxy?server=&port=&secret=` 落地页提供「一键连接」按钮（`tg://proxy?`）。
 
+## 六、凭证与安全
+
+- **api_id / api_hash 不在本文档记录**，实际值位于 `overlay/TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java`。
+- ⚠️ 本仓库当前为 **public**。由于 `overlay/` 需要真实凭证才能编译，代码文件中无法避免包含它们。
+  如需彻底不泄露，建议改为 CI Secret 注入（`BuildVars` 仅留占位符）或将仓库设为 private。
+- 代理 secret 会通过 `https://tg.wnyun.me/api/config` 公开下发（客户端需要），属预期行为。
+- 后台管理 token 请勿提交到任何仓库。
