@@ -80,3 +80,31 @@
 5. `Datacenter::clearAuthKey(HandshakeTypePerm)` **不会**删除 `authKeyPerm`（仅 `HandshakeTypeAll` 才删），注入时要自己 delete。
 6. `authKeyPermId` 不能填 0，必须 `SHA1(auth_key)` 末 8 字节小端（与官方 `engineKeyId()` 一致）。
 7. `tgnet.dat` / 子模块历史不要随手删；删 `.git/modules` 会导致本地 git 对象损坏、push 失败。
+
+## 五、代理与频道（后台可控）
+
+### 1) 点击链接直连代理（无需后台分发）
+支持三种链接，用户在客户端内点一下即直连，无二次确认：
+- `tg://proxy?server=IP&port=443&secret=dd...`
+- `https://t.me/proxy?server=...`
+- `https://tg.wnyun.me/proxy?server=...`（自有域名，已加入 `ProxySettings.fromUri` 白名单）
+
+实现：
+- 新增 `WnyunProxyConnect.java`：解析 → 写入代理列表 → 设为当前 → `ConnectionsManager.setProxySettings(true, settings)` → 提示
+- `ChatActivity.openLinkInternally()` 最前面拦截（应用内点击）
+- `AndroidUtilities.handleProxyIntent()` 改为直接连接（外部 intent）
+
+### 2) 后台远程配置（不用重打包）
+- App 启动时拉取 `https://tg.wnyun.me/api/config`
+- 结构：`{proxy:{host,port,secret}|null, channel:{username,title,url}|null}`
+- 后台地址：`https://tg.wnyun.me/admin?token=<ADMIN_TOKEN>` 底部「客户端远程配置」
+- 代理开关关掉时，客户端会自动关闭"由我们开启的"代理（不动用户手动设置的）
+
+### 3) 官方频道入口
+- 后台配置频道用户名后，所有客户端「设置」页出现「官方频道」入口
+- 点击用 `MessagesController.openByUserName(username, fragment, 2)` 直接打开
+
+### 4) 代理链接生成器
+后台「代理链接生成器」填 host/port/secret → 生成网页链接，发到频道即可。
+`/proxy?server=&port=&secret=` 落地页提供「一键连接」按钮（`tg://proxy?`）。
+
