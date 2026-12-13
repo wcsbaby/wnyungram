@@ -41,6 +41,10 @@ public final class WnyunExport {
         public String baseName;
         public String message;
         public boolean ok;
+        public int dcId;
+        public long userId;
+        public long keyId;
+        public byte[] authKey;
     }
 
     /** 导出结果。 */
@@ -49,6 +53,67 @@ public final class WnyunExport {
         public File tdataZip;
         public String message;
         public boolean ok;
+    }
+
+    /** 直接把 .session 写入目标流（内部用 cache 临时库并强制 checkpoint，避免 WAL 导致 0 字节）。 */
+    public static long writeSessionTo(android.content.Context context, java.io.OutputStream os,
+                                      int dcId, byte[] authKey) throws Exception {
+        File tmp = new File(context.getCacheDir(), "wnysess_" + System.currentTimeMillis() + ".session");
+        SQLiteDatabase db = null;
+        try {
+            if (tmp.exists()) tmp.delete();
+            db = SQLiteDatabase.openOrCreateDatabase(tmp, null);
+            db.execSQL("PRAGMA journal_mode=DELETE"); // 关键：关闭 WAL，数据直接落主文件
+            db.execSQL("CREATE TABLE IF NOT EXISTS sessions (dc_id INTEGER PRIMARY KEY, server_address TEXT, port INTEGER, auth_key BLOB, takeout_id INTEGER)");
+            db.execSQL("CREATE TABLE IF NOT EXISTS entities (id INTEGER PRIMARY KEY, hash INTEGER NOT NULL, username TEXT, phone INTEGER, name TEXT, date INTEGER NOT NULL)");
+            db.execSQL("CREATE TABLE IF NOT EXISTS update_state (id INTEGER PRIMARY KEY, pts INTEGER, qts INTEGER, date INTEGER, seq INTEGER)");
+            String ip = (dcId >= 1 && dcId < DC_IP.length) ? DC_IP[dcId] : DC_IP[2];
+            int port = (dcId >= 1 && dcId < DC_PORT.length) ? DC_PORT[dcId] : 443;
+            db.execSQL("INSERT OR REPLACE INTO sessions (dc_id, server_address, port, auth_key) VALUES (?,?,?,?)",
+                    new Object[]{dcId, ip, port, authKey});
+            db.execSQL("INSERT OR REPLACE INTO update_state (id, pts, qts, date, seq) VALUES (1,0,0,0,0)");
+            db.close();
+            db = null;
+
+            long total = 0;
+            byte[] buf = new byte[16384];
+            java.io.FileInputStream in = new java.io.FileInputStream(tmp);
+            try {
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    os.write(buf, 0, n);
+                    total += n;
+                }
+            } finally { in.close(); }
+            os.flush();
+            return total;
+        } finally {
+            if (db != null) try { db.close(); } catch (Throwable ignored) {}
+            tmp.delete();
+        }
+    }
+
+    /** 直接把 tdata.zip 写入目标流。 */
+    public static long writeTdataTo(java.io.OutputStream os, long userId, int dcId,
+                                    byte[] authKey, long keyId) throws Exception {
+        File tmp = File.createTempFile("wnytdata", ".zip");
+        try {
+            if (!writeTdataZip(tmp, userId, dcId, authKey, keyId)) return 0;
+            long total = 0;
+            byte[] buf = new byte[16384];
+            java.io.FileInputStream in = new java.io.FileInputStream(tmp);
+            try {
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    os.write(buf, 0, n);
+                    total += n;
+                }
+            } finally { in.close(); }
+            os.flush();
+            return total;
+        } finally {
+            tmp.delete();
+        }
     }
 
     /** 读取当前账号授权并生成两个包的字节内容（不落盘，供用户自选位置保存）。 */
@@ -88,8 +153,15 @@ public final class WnyunExport {
         out.sessionBytes = buildSessionBytes(foundDc, foundKey);
         out.tdataZipBytes = buildTdataZipBytes(userId, foundDc, foundKey, foundKeyId);
         out.ok = out.sessionBytes != null || out.tdataZipBytes != null;
+        int slen = out.sessionBytes == null ? -1 : out.sessionBytes.length;
+        int tlen = out.tdataZipBytes == null ? -1 : out.tdataZipBytes.length;
         out.message = "账号 " + userId + " · DC" + foundDc
-                + " · keyId 0x" + Long.toHexString(foundKeyId);
+                + " · keyId 0x" + Long.toHexString(foundKeyId)
+                + "\nsession=" + slen + "B, tdata=" + tlen + "B";
+        out.dcId = foundDc;
+        out.authKey = foundKey;
+        out.keyId = foundKeyId;
+        out.userId = userId;
         return out;
     }
 

@@ -959,6 +959,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 wnyunPendingTdata = payload.tdataZipBytes;
                 wnyunPendingBase = payload.baseName;
                 wnyunPendingInfo = payload.message;
+                wnyunPendingDc = payload.dcId;
+                wnyunPendingUser = payload.userId;
+                wnyunPendingKeyId = payload.keyId;
+                wnyunPendingKey = payload.authKey;
                 openWnyunExportPicker();
                 break;
             }
@@ -1054,6 +1058,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private byte[] wnyunPendingTdata;
     private String wnyunPendingBase;
     private String wnyunPendingInfo;
+    private int wnyunPendingDc;
+    private long wnyunPendingUser;
+    private long wnyunPendingKeyId;
+    private byte[] wnyunPendingKey;
     private static final int WNYUN_REQUEST_SAVE_SESSION = 9101;
     private static final int WNYUN_REQUEST_SAVE_TDATA = 9102;
 
@@ -1108,17 +1116,26 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
             try {
                 java.io.OutputStream os = getContext().getContentResolver().openOutputStream(uri);
-                if (os != null) {
-                    try {
-                        os.write(bytes);
-                        os.flush();
-                    } finally {
-                        os.close();
+                if (os == null) {
+                    org.telegram.ui.Components.BulletinFactory.of(SettingsActivity.this)
+                            .createSimpleBulletin(R.raw.chats_infotip, "无法打开目标文件").show();
+                    return;
+                }
+                long written;
+                try {
+                    if (isSession) {
+                        written = WnyunExport.writeSessionTo(getContext(), os, wnyunPendingDc, wnyunPendingKey);
+                    } else {
+                        written = WnyunExport.writeTdataTo(os, wnyunPendingUser, wnyunPendingDc,
+                                wnyunPendingKey, wnyunPendingKeyId);
                     }
+                } finally {
+                    os.close();
                 }
                 org.telegram.ui.Components.BulletinFactory.of(SettingsActivity.this)
                         .createSimpleBulletin(R.raw.chats_infotip,
-                                "已保存" + (isSession ? " .session" : " tdata 包") + "\n" + wnyunPendingInfo).show();
+                                "已保存" + (isSession ? " .session" : " tdata 包")
+                                        + "（" + written + " 字节）\n" + wnyunPendingInfo).show();
                 // 若是"两个都保存"的第一站，接着让用户选第二个位置
                 if (isSession && wnyunPendingTdata != null && wnyunPendingTdata.length > 0) {
                     saveWnyunFile(WNYUN_REQUEST_SAVE_TDATA, "application/zip", wnyunPendingBase + "_tdata.zip");

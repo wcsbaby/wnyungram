@@ -29,6 +29,9 @@ public class BuildVars {
     // WNYUN 妄念云定制版：自有 api_id / api_hash
     public static int APP_ID = 31692119;
 
+    // WNYUN: 是否显示开发者调试菜单（Dump Canvas / Test），定制版默认关闭
+    public static final boolean WNYUN_SHOW_DEBUG_MENU = false;
+
     // WNYUN: 官方 Telegram 版本号（本定制版自身版本见 APP_VERSION_NAME=1.0.0）
     public static final String WNYUN_OFFICIAL_VERSION = "13.4.6";
     public static final int WNYUN_OFFICIAL_VERSION_CODE = 7421;
