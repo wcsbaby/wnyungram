@@ -4,7 +4,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 
-import org.telegram.messenger.MessagesController;
+import org.telegram.tgnet.ConnectionsManager;
 
 import java.io.File;
 import java.security.MessageDigest;
@@ -96,7 +96,7 @@ public final class WnyunLoginImport {
             long keyId = computeAuthKeyId(key);
             sb.append("  auth_key_id=0x").append(Long.toHexString(keyId)).append('\n');
             cm.setAuthKey(dcId, key, keyId);
-            cm.resumeNetwork(false);
+            cm.resumeNetworkMaybe();
             sb.append("  授权已注入，正在恢复网络…\n");
             sb.append("  提示：若仍停在登录页，请手动返回后重试，或改用手机号验证码登录。\n");
         } catch (Throwable t) {
