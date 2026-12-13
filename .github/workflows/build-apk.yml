@@ -1,0 +1,90 @@
+name: Build WNYUN Telegram APK
+
+# 妄念云定制版 Telegram —— 云端打包
+# 本仓库只存「改动文件(overlay) + 工作流」；构建时自动克隆官方源码并套用改动。
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    steps:
+      - name: 检出 overlay 仓库
+        uses: actions/checkout@v4
+
+      - name: 释放磁盘空间
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: false
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装 Android SDK 工具
+        uses: android-actions/setup-android@v3
+
+      - name: 安装 SDK / NDK / CMake
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "platform-tools" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+
+      - name: 克隆官方 Telegram 源码（含子模块）
+        run: |
+          git clone --depth 1 --recurse-submodules --shallow-submodules \
+            https://github.com/DrKLO/Telegram.git src
+
+      - name: 套用妄念云定制改动（overlay）
+        run: |
+          set -e
+          cd src
+          cp -rv ../overlay/. .
+          # 统一堆内存（Runner 实际可用约 7G）
+          sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g/' gradle.properties
+          printf 'sdk.dir=%s\n' "${ANDROID_SDK_ROOT}" > local.properties
+          chmod +x gradlew
+          echo "--- 应用后的关键配置 ---"
+          grep -E 'APP_PACKAGE|jvmargs' gradle.properties
+          grep -n 'abiFilters' TMessagesProj_App/build.gradle
+
+      - name: 缓存 Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 构建 Debug APK
+        run: |
+          cd src
+          ./gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace --no-parallel
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false"
+
+      - name: 收集 APK
+        if: always()
+        run: |
+          mkdir -p out
+          find src -path '*/build/outputs/apk/*' -name '*.apk' -exec cp {} out/ \; || true
+          ls -lh out || true
+
+      - name: 上传 APK 产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wnyun-telegram-apk
+          path: out/*.apk
+          if-no-files-found: warn
+          retention-days: 30
