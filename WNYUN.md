@@ -69,3 +69,13 @@
 2. Actions → `Build WNYUN Telegram APK` → Run workflow。
 3. 下载 Artifact `wnyun-telegram-apk` 里的 APK。
 4. 把 APK 覆盖到下载站：`/root/wnyun/apk/app.apk`（`systemctl restart wnyun-download` 后 `https://tg.wnyun.me` 即可下载）。
+
+### 已踩过的坑（后续改动务必注意）
+
+1. **`android-actions/setup-android@v3` 在 Node24 runner 上会失败** → 已改用官方 commandline-tools 手动安装。
+2. **不要直接 push 含上游历史的浅克隆仓库** → GitHub 会报 `did not receive expected object`；本仓库改为 overlay 方案。
+3. `ConnectionsManager` 在 `org.telegram.tgnet` 包，写在其包外**必须 import**。
+4. `ConnectionsManager` **没有** `resumeNetwork(boolean)` 公开方法（那是 native 私有通道），公开的是 `resumeNetworkMaybe()`。
+5. `Datacenter::clearAuthKey(HandshakeTypePerm)` **不会**删除 `authKeyPerm`（仅 `HandshakeTypeAll` 才删），注入时要自己 delete。
+6. `authKeyPermId` 不能填 0，必须 `SHA1(auth_key)` 末 8 字节小端（与官方 `engineKeyId()` 一致）。
+7. `tgnet.dat` / 子模块历史不要随手删；删 `.git/modules` 会导致本地 git 对象损坏、push 失败。
