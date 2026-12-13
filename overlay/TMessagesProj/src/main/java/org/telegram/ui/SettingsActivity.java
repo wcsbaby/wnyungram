@@ -1034,22 +1034,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         try {
             PackageInfo pInfo = ApplicationLoader.applicationContext.getPackageManager().getPackageInfo(ApplicationLoader.applicationContext.getPackageName(), 0);
             int code = pInfo.versionCode / 10;
-            String abi = "";
-            switch (pInfo.versionCode % 10) {
-                case 1:
-                case 2:
-                    abi = "store bundled " + Build.CPU_ABI + " " + Build.CPU_ABI2;
-                    break;
-                default:
-                case 9:
-                    if (ApplicationLoader.isStandaloneBuild()) {
-                        abi = "direct " + Build.CPU_ABI + " " + Build.CPU_ABI2;
-                    } else {
-                        abi = "universal " + Build.CPU_ABI + " " + Build.CPU_ABI2;
-                    }
-                    break;
-            }
-            return formatString(R.string.TelegramVersion, String.format(Locale.US, "v%s (%d)\n%s", pInfo.versionName, code, abi));
+            // WNYUN: 本定制版版本 + 官方版本对照
+            return formatString(R.string.TelegramVersion,
+                    String.format(Locale.US, "妄念云 v%s\n官方 Telegram v%s (%d)",
+                            pInfo.versionName, BuildVars.WNYUN_OFFICIAL_VERSION, BuildVars.WNYUN_OFFICIAL_VERSION_CODE));
         } catch (Exception e) {
             FileLog.e(e);
         }

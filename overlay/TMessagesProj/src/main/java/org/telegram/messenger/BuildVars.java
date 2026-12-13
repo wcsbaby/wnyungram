@@ -29,6 +29,10 @@ public class BuildVars {
     // WNYUN 妄念云定制版：自有 api_id / api_hash
     public static int APP_ID = 31692119;
 
+    // WNYUN: 官方 Telegram 版本号（本定制版自身版本见 APP_VERSION_NAME=1.0.0）
+    public static final String WNYUN_OFFICIAL_VERSION = "13.4.6";
+    public static final int WNYUN_OFFICIAL_VERSION_CODE = 7421;
+
     // WNYUN: 内置 MTProto 代理（装上即自动启用，用户无需任何配置）
     public static final boolean WNYUN_PROXY_ENABLED = true;
     public static final String WNYUN_PROXY_HOST = "8.217.6.0";
