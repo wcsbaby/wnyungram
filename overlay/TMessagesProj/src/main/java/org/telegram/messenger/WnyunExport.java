@@ -454,45 +454,135 @@ public final class WnyunExport {
             return out;
         }
 
-        /** 从 key_datas 解析出 Local::Key：返回 {dcId(Integer), authKey(byte[256])} 或 null。 */
-        static Object[] parseKeyDatas(byte[] keyDatas) {
+        /** tdata 解析结果。 */
+        public static final class TdataResult {
+            public int dcId;
+            public byte[] authKey;
+            public String error;   // 非空表示失败原因
+            public String diag;    // 结构诊断信息
+        }
+
+        /**
+         * 解析 key_datas（支持标准 TDesktop 无口令格式 + 多种兼容尝试），失败时返回诊断信息。
+         */
+        public static TdataResult parseTdata(byte[] raw) {
+            TdataResult r = new TdataResult();
             try {
-                if (keyDatas.length < 12 || keyDatas[0] != 'T' || keyDatas[1] != 'D'
-                        || keyDatas[2] != 'F' || keyDatas[3] != '$') {
-                    return null;
+                if (raw == null || raw.length < 16
+                        || raw[0] != 'T' || raw[1] != 'D' || raw[2] != 'F' || raw[3] != '$') {
+                    r.error = "不是 TDF$ 容器（可能是第三方工具的自有格式）";
+                    return r;
                 }
-                int off = 8; // magic(4) + version(4 LE)
-                int saltlen = readIntBE(keyDatas, off); off += 4;
-                if (saltlen <= 0 || off + saltlen > keyDatas.length) return null;
+                int off = 8;
+                int saltlen = readIntBE(raw, off); off += 4;
+                if (saltlen <= 0 || saltlen > 256 || off + saltlen > raw.length) {
+                    r.error = "saltlen 异常: " + saltlen;
+                    return r;
+                }
                 byte[] salt = new byte[saltlen];
-                System.arraycopy(keyDatas, off, salt, 0, saltlen); off += saltlen;
+                System.arraycopy(raw, off, salt, 0, saltlen); off += saltlen;
 
-                int keylen = readIntBE(keyDatas, off); off += 4;
-                if (keylen < 0 || off + keylen > keyDatas.length) return null;
-                off += keylen; // 无口令时 keylen=0，忽略
+                int keylen = readIntBE(raw, off); off += 4;
+                byte[] keyBlob = new byte[0];
+                if (keylen > 0 && off + keylen <= raw.length) {
+                    keyBlob = new byte[keylen];
+                    System.arraycopy(raw, off, keyBlob, 0, keylen);
+                    off += keylen;
+                }
+                int infolen = 0;
+                byte[] info = new byte[0];
+                if (off + 4 <= raw.length) {
+                    infolen = readIntBE(raw, off); off += 4;
+                    if (infolen > 0 && off + infolen <= raw.length) {
+                        info = new byte[infolen];
+                        System.arraycopy(raw, off, info, 0, infolen);
+                        off += infolen;
+                    }
+                }
+                r.diag = "salt=" + saltlen + "B, key=" + keylen + "B, info=" + infolen
+                        + "B, 尾=" + (raw.length - off) + "B";
 
-                int infolen = readIntBE(keyDatas, off); off += 4;
-                if (infolen <= 0 || off + infolen > keyDatas.length) return null;
-                byte[] enc = new byte[infolen];
-                System.arraycopy(keyDatas, off, enc, 0, infolen);
+                // 策略 1：标准无口令 —— info 是 260(+pad) 字节密文
+                TdataResult ok = tryDecryptInfo(salt, info, r.diag);
+                if (ok != null) return ok;
 
-                // 无口令：key/iv = SHA512(salt + salt)
-                byte[] dg = java.security.MessageDigest.getInstance("SHA-512")
-                        .digest(concat(salt, salt));
-                byte[] k = new byte[32];
-                byte[] ivb = new byte[32];
+                // 策略 2：keyBlob = [32B IV][256B 密文]（第三方变体）
+                ok = tryDecryptKeyBlob(salt, keyBlob, info, r.diag);
+                if (ok != null) return ok;
+
+                // 策略 3：info 只有 32B → 该包不标准，明确报错
+                r.error = "该包不是标准 Telegram Desktop tdata："
+                        + (keylen > 0 ? "含 " + keylen + " 字节加密 key（可能设了本地密码，或为第三方格式）；" : "")
+                        + (infolen > 0 && infolen < 260
+                            ? "加密数据仅 " + infolen + " 字节，物理上装不下 256 字节 auth_key" : "未找到 auth_key");
+                return r;
+            } catch (Throwable t) {
+                r.error = "解析异常: " + t.getClass().getSimpleName();
+                return r;
+            }
+        }
+
+        private static TdataResult tryDecryptInfo(byte[] salt, byte[] info, String diag) {
+            if (info.length < 260) return null;
+            try {
+                byte[] dg = java.security.MessageDigest.getInstance("SHA-512").digest(concat(salt, salt));
+                byte[] k = new byte[32], iv = new byte[32];
                 System.arraycopy(dg, 0, k, 0, 32);
-                System.arraycopy(dg, 32, ivb, 0, 32);
-
-                byte[] plain = decrypt(enc, k, ivb);
-                if (plain.length < 4 + 256) return null;
+                System.arraycopy(dg, 32, iv, 0, 32);
+                byte[] plain = decrypt(info, k, iv);
+                if (plain.length < 260) return null;
                 int dcId = ((plain[0] & 0xFF) << 24) | ((plain[1] & 0xFF) << 16)
                         | ((plain[2] & 0xFF) << 8) | (plain[3] & 0xFF);
-                byte[] authKey = new byte[256];
-                System.arraycopy(plain, 4, authKey, 0, 256);
-                return new Object[]{dcId, authKey};
+                if (dcId < 1 || dcId > 5) return null;
+                TdataResult r = new TdataResult();
+                r.dcId = dcId;
+                r.authKey = new byte[256];
+                System.arraycopy(plain, 4, r.authKey, 0, 256);
+                r.diag = diag;
+                return r;
             } catch (Throwable t) {
-                FileLog.e("WNYUN parseKeyDatas: " + t);
+                return null;
+            }
+        }
+
+        private static TdataResult tryDecryptKeyBlob(byte[] salt, byte[] keyBlob, byte[] info, String diag) {
+            if (keyBlob.length < 288) return null;
+            try {
+                byte[] dg = java.security.MessageDigest.getInstance("SHA-512").digest(concat(salt, salt));
+                byte[] k = new byte[32];
+                System.arraycopy(dg, 0, k, 0, 32);
+                byte[] iv = new byte[32];
+                System.arraycopy(keyBlob, 0, iv, 0, 32);
+                byte[] ct = new byte[keyBlob.length - 32];
+                System.arraycopy(keyBlob, 32, ct, 0, ct.length);
+                byte[] plain = decrypt(ct, k, iv);
+                if (plain.length >= 260) {
+                    int dcId = ((plain[0] & 0xFF) << 24) | ((plain[1] & 0xFF) << 16)
+                            | ((plain[2] & 0xFF) << 8) | (plain[3] & 0xFF);
+                    if (dcId >= 1 && dcId <= 5) {
+                        TdataResult r = new TdataResult();
+                        r.dcId = dcId;
+                        r.authKey = new byte[256];
+                        System.arraycopy(plain, 4, r.authKey, 0, 256);
+                        r.diag = diag + "（keyBlob 变体）";
+                        return r;
+                    }
+                }
+                // 若解出 256 字节且 info 前 4 字节是 dcId
+                if (plain.length >= 256 && info.length >= 4) {
+                    int dcId = ((info[0] & 0xFF) << 24) | ((info[1] & 0xFF) << 16)
+                            | ((info[2] & 0xFF) << 8) | (info[3] & 0xFF);
+                    if (dcId >= 1 && dcId <= 5) {
+                        TdataResult r = new TdataResult();
+                        r.dcId = dcId;
+                        r.authKey = new byte[256];
+                        System.arraycopy(plain, 0, r.authKey, 0, 256);
+                        r.diag = diag + "（keyBlob+info.dcId）";
+                        return r;
+                    }
+                }
+                return null;
+            } catch (Throwable t) {
                 return null;
             }
         }

@@ -219,22 +219,22 @@ public final class WnyunLoginImport {
         StringBuilder log = new StringBuilder();
         try {
             byte[] raw = readFile(keyDatas);
-            Object[] parsed = WnyunExport.AesIge.parseKeyDatas(raw);
-            if (parsed == null) {
+            WnyunExport.AesIge.TdataResult r = WnyunExport.AesIge.parseTdata(raw);
+            if (r.authKey == null) {
                 log.append("● tdata: ").append(tdataDir.getName()).append('\n');
-                log.append("  key_datas 存在但解密失败\n");
-                log.append("  可能原因：该包设置了二次验证密码，或不是标准 TDesktop 格式\n");
+                log.append("  ").append(r.diag == null ? "" : r.diag).append('\n');
+                log.append("  ❌ ").append(r.error == null ? "解析失败" : r.error).append('\n');
+                log.append("\n提示：请使用 Telegram Desktop 直接导出的完整 tdata（且未设本地密码），\n或使用本 App「导出账号包」生成的 tdata。");
                 activity.showWnyunImportResult(log.toString(), false);
                 return;
             }
-            int dcId = (Integer) parsed[0];
-            byte[] authKey = (byte[]) parsed[1];
             log.append("● tdata: ").append(tdataDir.getName()).append('\n');
-            log.append("  dc_id=").append(dcId).append("，auth_key=256 字节 ✅（官方格式解密成功）\n");
+            log.append("  ").append(r.diag == null ? "" : r.diag).append('\n');
+            log.append("  dc_id=").append(r.dcId).append("，auth_key=256 字节 ✅\n");
             SessionData sd = new SessionData();
-            sd.dcId = dcId;
-            sd.key = authKey;
-            sd.keyId = computeAuthKeyId(authKey);
+            sd.dcId = r.dcId;
+            sd.key = r.authKey;
+            sd.keyId = computeAuthKeyId(r.authKey);
             applySession(activity, tdataDir.getName(), sd);
         } catch (Throwable t) {
             FileLog.e("WNYUN tdata parse: " + t);
