@@ -101,6 +101,17 @@ public final class WnyunRemoteConfig {
                 applyBuiltinProxyIfNeeded();
             }
 
+            // ---- 公告 ----
+            JSONObject ann = root.optJSONObject("announcement");
+            if (ann != null) {
+                WnyunAnnouncement.set(
+                        ann.optString("id", ""),
+                        ann.optString("title", "公告"),
+                        ann.optString("content", ""));
+            } else {
+                WnyunAnnouncement.set("", "", "");
+            }
+
             // ---- 频道 ----
             JSONObject channel = root.optJSONObject("channel");
             if (channel != null) {

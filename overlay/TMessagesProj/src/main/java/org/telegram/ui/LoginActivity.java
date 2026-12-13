@@ -1183,6 +1183,15 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        if (requestCode == WNYUN_REQUEST_KEYDATAS) {
+            if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
+                needHideProgress(true);
+                return;
+            }
+            needShowProgress(0, false);
+            WnyunLoginImport.importFromUri(getContext(), data.getData(), LoginActivity.this);
+            return;
+        }
         if (requestCode == WNYUN_REQUEST_SESSION || requestCode == WNYUN_REQUEST_TDATA) {
             if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
                 needHideProgress(true);
@@ -1650,6 +1659,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     private static final int WNYUN_REQUEST_SESSION = 9001;
     private static final int WNYUN_REQUEST_TDATA = 9002;
+    private static final int WNYUN_REQUEST_KEYDATAS = 9003;
 
     /** WNYUN: 弹出「选择 session 文件 / 选择 tdata 文件夹」菜单。 */
     public void showWnyunImportPicker() {
@@ -1706,16 +1716,52 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
     }
 
+    /** WNYUN: tdata 支持两种选法（很多 ROM 的目录选择器只有一个，套 createChooser 会直接失效）。 */
     private void openWnyunFolderPicker() {
-        // WNYUN: 同样走应用选择器，用户可挑任意文件管理器（含支持目录选择的第三方）
+        final org.telegram.ui.ActionBar.BottomSheet.Builder builder =
+                new org.telegram.ui.ActionBar.BottomSheet.Builder(getParentActivity());
+        builder.setTitle("选择 tdata 的方式");
+        builder.setItems(new CharSequence[]{
+                "选择 tdata 文件夹（系统目录选择器）",
+                "选择 key_datas 文件（可挑任意文件管理器）",
+                "选择包含 tdata 的压缩包（.zip）"
+        }, (dialog, which) -> {
+            if (which == 0) {
+                openWnyunTreePicker();
+            } else if (which == 1) {
+                openWnyunKeyDatasPicker();
+            } else {
+                openWnyunFilePicker();
+            }
+        });
+        showDialog(builder.create());
+    }
+
+    /** 系统目录选择器（ACTION_OPEN_DOCUMENT_TREE 不能套 createChooser，否则多半无响应）。 */
+    private void openWnyunTreePicker() {
         try {
-            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            Intent chooser = Intent.createChooser(pick, "选择文件管理器（用于挑选 tdata 文件夹）");
-            startActivityForResult(chooser, WNYUN_REQUEST_TDATA);
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(intent, WNYUN_REQUEST_TDATA);
         } catch (Throwable t) {
             FileLog.e(t);
-            showWnyunImportResult("无法打开文件夹选择器", false);
+            showWnyunImportResult("此设备不支持目录选择，请改用「选择 key_datas 文件」或压缩包", false);
+        }
+    }
+
+    /** 通过普通文件选择器挑 key_datas（可挑任意文件管理器），再推断 tdata 目录。 */
+    private void openWnyunKeyDatasPicker() {
+        try {
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+            pick.setType("*/*");
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(pick, "选择 key_datas 文件");
+            startActivityForResult(chooser, WNYUN_REQUEST_KEYDATAS);
+        } catch (Throwable t) {
+            FileLog.e(t);
+            showWnyunImportResult("无法打开文件管理器", false);
         }
     }
 

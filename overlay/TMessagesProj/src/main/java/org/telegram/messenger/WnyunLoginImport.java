@@ -63,6 +63,14 @@ public final class WnyunLoginImport {
             applySession(activity, displayName(uri), data);
             return;
         }
+        // 用户直接选了 key_datas 文件：用它所在目录作为 tdata
+        if (name.equals("key_datas") || name.endsWith("/key_datas")) {
+            File parent = local.getParentFile();
+            if (parent != null) {
+                showTdataOnly(activity, parent);
+                return;
+            }
+        }
         // 其余按 tdata 目录处理
         File parent = local.getParentFile();
         if (parent != null && hasTdataMarkers(parent)) {
@@ -201,9 +209,51 @@ public final class WnyunLoginImport {
         applySession(activity, firstOk.name, firstData);
     }
 
-    /** tdata 目录提示（解密未实现）。 */
+    /** 解析 tdata 目录：读 key_datas → 解密出 dcId/authKey → 走 session 同一注入链路。 */
     private static void showTdataOnly(LoginActivity activity, File tdataDir) {
-        activity.showWnyunImportResult(tdataSummary(tdataDir), false);
+        File keyDatas = new File(tdataDir, "key_datas");
+        if (!keyDatas.exists()) {
+            activity.showWnyunImportResult(tdataSummary(tdataDir), false);
+            return;
+        }
+        StringBuilder log = new StringBuilder();
+        try {
+            byte[] raw = readFile(keyDatas);
+            Object[] parsed = WnyunExport.AesIge.parseKeyDatas(raw);
+            if (parsed == null) {
+                log.append("● tdata: ").append(tdataDir.getName()).append('\n');
+                log.append("  key_datas 存在但解密失败\n");
+                log.append("  可能原因：该包设置了二次验证密码，或不是标准 TDesktop 格式\n");
+                activity.showWnyunImportResult(log.toString(), false);
+                return;
+            }
+            int dcId = (Integer) parsed[0];
+            byte[] authKey = (byte[]) parsed[1];
+            log.append("● tdata: ").append(tdataDir.getName()).append('\n');
+            log.append("  dc_id=").append(dcId).append("，auth_key=256 字节 ✅（官方格式解密成功）\n");
+            SessionData sd = new SessionData();
+            sd.dcId = dcId;
+            sd.key = authKey;
+            sd.keyId = computeAuthKeyId(authKey);
+            applySession(activity, tdataDir.getName(), sd);
+        } catch (Throwable t) {
+            FileLog.e("WNYUN tdata parse: " + t);
+            activity.showWnyunImportResult("tdata 解析异常: " + t.getClass().getSimpleName(), false);
+        }
+    }
+
+    private static byte[] readFile(File f) throws java.io.IOException {
+        byte[] data = new byte[(int) f.length()];
+        java.io.FileInputStream in = new java.io.FileInputStream(f);
+        try {
+            int read = 0;
+            while (read < data.length) {
+                int n = in.read(data, read, data.length - read);
+                if (n <= 0) break;
+                read += n;
+            }
+        } finally { in.close(); }
+        return data;
     }
 
     /** 把 SAF 返回的 Uri 复制到临时文件，便于 SQLite 只读打开。 */
