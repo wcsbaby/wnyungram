@@ -33,7 +33,7 @@ public class BuildVars {
     public static final boolean WNYUN_PROXY_ENABLED = true;
     public static final String WNYUN_PROXY_HOST = "8.217.6.0";
     public static final int WNYUN_PROXY_PORT = 8443;
-    public static final String WNYUN_PROXY_SECRET = "eefc03516168141ef7bae2f850ee4094ac746c73";
+    public static final String WNYUN_PROXY_SECRET = "ee3c855a6b277ec38ddc67e7354c32817e7777772e636c6f7564666c6172652e636f6d";
     public static String APP_HASH = "1a6e6902495c0f09aef0cce2bd445bf0";
 
     // SafetyNet key for Google Identity SDK, set it to empty to disable
