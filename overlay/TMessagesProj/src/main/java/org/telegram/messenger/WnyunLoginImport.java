@@ -119,6 +119,25 @@ public final class WnyunLoginImport {
         return new File(dir, "key_datas").exists();
     }
 
+    /** tdata 目录摘要（需解密后才可登录）。 */
+    private static String tdataSummary(File dir) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("● tdata: ").append(dir.getName()).append('\n');
+        sb.append("  key_datas: ").append(new File(dir, "key_datas").exists() ? "存在" : "缺失").append('\n');
+        File[] subs = dir.listFiles();
+        int dcs = 0;
+        if (subs != null) {
+            for (File f : subs) {
+                if (f.isDirectory() && f.getName().matches("[0-9A-Fa-f]{16}")) {
+                    dcs++;
+                }
+            }
+        }
+        sb.append("  数据目录: ").append(dcs).append(" 个\n");
+        sb.append("  ⚠ tdata 为桌面版加密格式（AES-IGE），需先解密出 auth_key 才能登录\n");
+        return sb.toString();
+    }
+
     /** 扫描并尽力导入（保留：自动扫描旧目录，兼容已把文件放好的用户）。 */
     public static void importAndLogin(Context context, LoginActivity activity) {
         File dir = importDir(context);
