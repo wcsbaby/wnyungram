@@ -2094,6 +2094,23 @@ void ConnectionsManager::setUserPremium(bool premium) {
     });
 }
 
+// WNYUN: 读取永久授权 key 的副本（用于导出账号包）
+ByteArray *ConnectionsManager::getPermanentAuthKey(int32_t datacenterId, int64_t *authKeyId) {
+    Datacenter *datacenter = getDatacenterWithId(datacenterId);
+    if (datacenter == nullptr || !datacenter->hasPermanentAuthKey()) {
+        return nullptr;
+    }
+    int64_t keyId = 0;
+    ByteArray *key = datacenter->getAuthKey(ConnectionTypeGeneric, true, &keyId, 0);
+    if (key == nullptr) {
+        return nullptr;
+    }
+    if (authKeyId != nullptr) {
+        *authKeyId = keyId;
+    }
+    return new ByteArray(key); // 深拷贝，避免调用方误删 DC 内部 key
+}
+
 // WNYUN: 把导入的永久授权 key 写入对应 DC 并落盘
 void ConnectionsManager::setAuthKey(int32_t datacenterId, ByteArray *key, int64_t keyId) {
     scheduleTask([this, datacenterId, key, keyId]() {

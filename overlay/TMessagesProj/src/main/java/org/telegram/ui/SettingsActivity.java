@@ -77,6 +77,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.WnyunRemoteConfig;
+import org.telegram.messenger.WnyunExport;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -813,6 +814,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     android.text.TextUtils.isEmpty(WnyunRemoteConfig.channelTitle) ? "@" + wnyunChannel : WnyunRemoteConfig.channelTitle));
         }
 
+        // WNYUN: 账号包导出工具
+        items.add(SettingCell.Factory.of(1002, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom,
+                R.drawable.settings_data, "导出账号包", "生成 .session 与 tdata 包"));
+
         items.add(UItem.asShadow(null));
         if (!walletAbove && getMessagesController().config.walletAvailable.get()) {
             final GramWallet wallet = GramWallet.getInstance(currentAccount);
@@ -943,6 +948,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             case 10:
                 presentSettingFragment(new LanguageSelectActivity());
                 break;
+            case 1002: { // WNYUN: 导出账号包
+                final WnyunExport.Result result = WnyunExport.exportCurrentAccount(getContext());
+                org.telegram.ui.Components.BulletinFactory.of(SettingsActivity.this)
+                        .createSimpleBulletin(R.raw.chats_infotip, result.message).show();
+                break;
+            }
             case 1001: // WNYUN: 打开官方频道
                 if (!android.text.TextUtils.isEmpty(WnyunRemoteConfig.channelUsername)) {
                     MessagesController.getInstance(currentAccount)

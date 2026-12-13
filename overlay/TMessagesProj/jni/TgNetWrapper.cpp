@@ -250,6 +250,26 @@ void setUserId(JNIEnv *env, jclass c, jint instanceNum, int64_t id) {
     ConnectionsManager::getInstance(instanceNum).setUserId(id);
 }
 
+// WNYUN: 读取永久授权 key，返回 byte[]（导出账号包用）
+jbyteArray getAuthKey(JNIEnv *env, jclass c, jint instanceNum, jint datacenterId, jlongArray outKeyId) {
+    int64_t keyId = 0;
+    ByteArray *key = ConnectionsManager::getInstance(instanceNum).getPermanentAuthKey(datacenterId, &keyId);
+    if (key == nullptr || key->bytes == nullptr || key->length == 0) {
+        if (key != nullptr) delete key;
+        return nullptr;
+    }
+    jbyteArray result = env->NewByteArray((jsize) key->length);
+    if (result != nullptr) {
+        env->SetByteArrayRegion(result, 0, (jsize) key->length, (const jbyte *) key->bytes);
+    }
+    if (outKeyId != nullptr) {
+        jlong id = (jlong) keyId;
+        env->SetLongArrayRegion(outKeyId, 0, 1, &id);
+    }
+    delete key;
+    return result;
+}
+
 // WNYUN: 注入 tdata/session 解析出的永久授权 key
 void setAuthKey(JNIEnv *env, jclass c, jint instanceNum, jint datacenterId, jbyteArray key, jlong keyId) {
     ByteArray *byteArray = nullptr;
@@ -557,6 +577,7 @@ static JNINativeMethod ConnectionsManagerMethods[] = {
         {"native_getConnectionState", "(I)I", (void *) getConnectionState},
         {"native_setUserId", "(IJ)V", (void *) setUserId},
         {"native_setAuthKey", "(II[BJ)V", (void *) setAuthKey}, // WNYUN
+        {"native_getAuthKey", "(II[J)[B", (void *) getAuthKey}, // WNYUN
         {"native_init", "(IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IJZZZII)V", (void *) init},
         {"native_setLangCode", "(ILjava/lang/String;)V", (void *) setLangCode},
         {"native_setRegId", "(ILjava/lang/String;)V", (void *) setRegId},

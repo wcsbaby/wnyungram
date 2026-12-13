@@ -69,6 +69,8 @@ public:
     ConnectionState getConnectionState();
     void setUserId(int64_t userId);
     void setAuthKey(int32_t datacenterId, ByteArray *key, int64_t keyId); // WNYUN: 注入授权
+    // WNYUN: 读取某 DC 的永久授权（导出账号包用），返回新分配的 ByteArray，调用方负责 delete
+    ByteArray *getPermanentAuthKey(int32_t datacenterId, int64_t *authKeyId);
     void setUserPremium(bool premium);
     void switchBackend(bool restart);
     void resumeNetwork(bool partial);
