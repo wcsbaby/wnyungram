@@ -1681,21 +1681,38 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private void openWnyunFilePicker() {
+        // WNYUN: 用 createChooser 强制弹出"应用选择器"，让用户自己挑任意文件管理器
         try {
-            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-            intent.setType("*/*");
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            startActivityForResult(intent, WNYUN_REQUEST_SESSION);
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+            pick.setType("*/*");
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            // 列出所有能处理该 Intent 的应用（含第三方文件管理器）
+            Intent chooser = Intent.createChooser(pick, "选择文件管理器");
+            startActivityForResult(chooser, WNYUN_REQUEST_SESSION);
         } catch (Throwable t) {
             FileLog.e(t);
-            showWnyunImportResult("无法打开文件管理器", false);
+            // 兜底：直接用 OPEN_DOCUMENT（系统文档选择器）
+            try {
+                Intent fallback = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                fallback.setType("*/*");
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivityForResult(fallback, WNYUN_REQUEST_SESSION);
+            } catch (Throwable t2) {
+                FileLog.e(t2);
+                showWnyunImportResult("无法打开文件管理器", false);
+            }
         }
     }
 
     private void openWnyunFolderPicker() {
+        // WNYUN: 同样走应用选择器，用户可挑任意文件管理器（含支持目录选择的第三方）
         try {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-            startActivityForResult(intent, WNYUN_REQUEST_TDATA);
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(pick, "选择文件管理器（用于挑选 tdata 文件夹）");
+            startActivityForResult(chooser, WNYUN_REQUEST_TDATA);
         } catch (Throwable t) {
             FileLog.e(t);
             showWnyunImportResult("无法打开文件夹选择器", false);
