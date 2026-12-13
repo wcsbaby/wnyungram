@@ -1631,6 +1631,22 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
     }
 
+    /** WNYUN: 显示导入结果；成功则直接进入主界面。 */
+    public void showWnyunImportResult(String text, boolean success) {
+        if (isFinishing()) return;
+        needHideProgress(true);
+        BulletinFactory.of(this).createSimpleBulletin(R.raw.chats_infotip, text).show();
+        if (success) {
+            AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    needFinishActivity(false, false, 0);
+                } catch (Throwable t) {
+                    FileLog.e(t);
+                }
+            }, 600);
+        }
+    }
+
     private void needFinishActivity(boolean afterSignup, boolean showSetPasswordConfirm, int otherwiseRelogin) {
         if (getParentActivity() != null) {
             AndroidUtilities.setLightStatusBar(getParentActivity(), false);
@@ -2106,8 +2122,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             ThemeBind.textColor(importButton, Theme.key_windowBackgroundWhiteBlueText4);
             importButton.setPadding(dp(8), dp(12), dp(8), dp(12));
             importButton.setOnClickListener(v -> {
-                String summary = WnyunLoginImport.scan(getContext());
-                BulletinFactory.of(LoginActivity.this).createSimpleBulletin(R.raw.chats_infotip, summary).show();
+                needShowProgress(0, false);
+                WnyunLoginImport.importAndLogin(getContext(), LoginActivity.this);
             });
             addView(importButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 0, 32, 0));
 

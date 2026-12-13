@@ -5,118 +5,104 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.Vector;
+import org.telegram.ui.LoginActivity;
 
 import java.io.File;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 
 /**
  * WNYUN: 登录页「导入 tdata / session」。
  *
- * session（Telethon / Pyrogram 的 SQLite）可直接读到 dc_id + auth_key(256 字节)，
- * 通过新增的 native_setAuthKey 注入 tgnet 的对应 DC，落盘后恢复网络即可免验证码登录。
+ * session（Telethon / Pyrogram 的 SQLite）可读到 dc_id + auth_key(256 字节)。
+ * 流程：注入 tgnet 对应 DC → 恢复网络 → users.getUsers([InputUserSelf]) 取回自身
+ *       → UserConfig.setCurrentUser() 写入 clientUserId → 跳主界面。
  *
- * tdata 为桌面版加密格式，需要解密后才能取出 auth_key（见 docs/WNYUN.md）。
+ * tdata 为桌面版加密格式，需先解密出 auth_key 才能走同一条注入路径（见 docs/WNYUN.md）。
  *
- * 放置目录（应用私有目录）：
- *   /sdcard/Android/data/com.wnyun.tg/files/import/
- *       ├── *.session
- *       └── tdata/
+ * 导入目录：/sdcard/Android/data/com.wnyun.tg/files/import/
+ *   ├── *.session
+ *   └── tdata/
  */
 public final class WnyunLoginImport {
 
     private WnyunLoginImport() {
     }
 
-    /** 扫描并尽力导入，返回中文结果摘要。 */
-    public static String scan(Context context) {
+    /** 扫描并尽力导入；成功后通过 LoginActivity 跳主界面。 */
+    public static void importAndLogin(Context context, LoginActivity activity) {
         File dir = importDir(context);
-        if (dir == null || !dir.exists()) {
-            return "未找到导入目录：\n" + (dir == null ? "?" : dir.getAbsolutePath())
-                    + "\n请把 .session 文件或 tdata 文件夹放入后再试。";
+        File sessionFile = findFirstSession(dir);
+        if (sessionFile == null) {
+            activity.showWnyunImportResult(importDirHint(dir), false);
+            return;
         }
-        File[] files = dir.listFiles();
-        if (files == null || files.length == 0) {
-            return "导入目录为空：\n" + dir.getAbsolutePath();
+        SessionData data = parseSession(sessionFile);
+        if (data == null) {
+            activity.showWnyunImportResult(
+                    "● " + sessionFile.getName() + "\n  解析失败：未找到有效的 dc_id/auth_key（需为 Telethon/Pyrogram 的 sessions 表）", false);
+            return;
         }
-        StringBuilder sb = new StringBuilder();
-        boolean any = false;
-        for (File f : files) {
-            if (f.isFile() && f.getName().toLowerCase().endsWith(".session")) {
-                any = true;
-                sb.append(tryImportSession(f));
-            } else if (f.isDirectory() && "tdata".equalsIgnoreCase(f.getName())) {
-                any = true;
-                sb.append(tdataSummary(f));
-            }
-        }
-        if (!any) {
-            return "目录中没有 .session 文件或 tdata 文件夹：\n" + dir.getAbsolutePath();
-        }
-        return sb.toString();
+        applySession(activity, sessionFile.getName(), data);
     }
+
+    /* ---------------- 解析 ---------------- */
 
     private static File importDir(Context context) {
         try {
             File ext = context.getExternalFilesDir(null);
-            if (ext != null) {
-                return new File(ext, "import");
-            }
-            return new File(context.getFilesDir(), "import");
+            return ext != null ? new File(ext, "import") : new File(context.getFilesDir(), "import");
         } catch (Throwable t) {
             return null;
         }
     }
 
-    /**
-     * 读取 session 的 dc_id / auth_key 并注入当前账号。
-     * 注意：MTProto 授权 = 完整的账号访问权，请只使用自己的 session 文件。
-     */
-    private static String tryImportSession(File file) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("● session: ").append(file.getName()).append('\n');
+    private static File findFirstSession(File dir) {
+        if (dir == null || !dir.exists()) return null;
+        File[] files = dir.listFiles();
+        if (files == null) return null;
+        for (File f : files) {
+            if (f.isFile() && f.getName().toLowerCase().endsWith(".session")) return f;
+        }
+        return null;
+    }
+
+    private static String importDirHint(File dir) {
+        return "未找到 session 文件。\n请把 .session 放入：\n"
+                + (dir != null ? dir.getAbsolutePath() : "?")
+                + "\n（tdata 需先解密，见文档）";
+    }
+
+    /** session 解析结果。 */
+    private static final class SessionData {
+        int dcId;
+        byte[] key;
+        long keyId;
+    }
+
+    private static SessionData parseSession(File file) {
         SQLiteDatabase db = null;
         Cursor c = null;
         try {
             db = SQLiteDatabase.openDatabase(file.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
             c = db.rawQuery("SELECT dc_id, auth_key FROM sessions LIMIT 1", null);
-            if (!c.moveToFirst()) {
-                return sb.append("  未读到 sessions 表记录\n").toString();
-            }
+            if (!c.moveToFirst()) return null;
             int dcId = c.getInt(0);
             byte[] key = c.getBlob(1);
-            if (key == null || key.length != 256) {
-                return sb.append("  auth_key 无效（长度 ")
-                        .append(key == null ? "null" : key.length)
-                        .append("，应为 256）\n").toString();
-            }
-            sb.append("  dc_id=").append(dcId).append("，auth_key=256 字节 ✅\n");
-
-            final int account = UserConfig.selectedAccount;
-            ConnectionsManager cm = ConnectionsManager.getInstance(account);
-            long keyId = computeAuthKeyId(key);
-            sb.append("  auth_key_id=0x").append(Long.toHexString(keyId)).append('\n');
-            cm.setAuthKey(dcId, key, keyId);
-            cm.resumeNetworkMaybe();
-            sb.append("  授权已注入，正在恢复网络…\n");
-            sb.append("  提示：若仍停在登录页，请手动返回后重试，或改用手机号验证码登录。\n");
+            if (key == null || key.length != 256) return null;
+            SessionData d = new SessionData();
+            d.dcId = dcId;
+            d.key = key;
+            d.keyId = computeAuthKeyId(key);
+            return d;
         } catch (Throwable t) {
-            sb.append("  导入失败: ").append(t.getClass().getSimpleName())
-                    .append(' ').append(t.getMessage()).append('\n');
+            return null;
         } finally {
-            if (c != null) {
-                try {
-                    c.close();
-                } catch (Throwable ignored) {
-                }
-            }
-            if (db != null) {
-                try {
-                    db.close();
-                } catch (Throwable ignored) {
-                }
-            }
+            if (c != null) try { c.close(); } catch (Throwable ignored) {}
+            if (db != null) try { db.close(); } catch (Throwable ignored) {}
         }
-        return sb.toString();
     }
 
     /** MTProto 的 auth_key_id = SHA1(auth_key) 末 8 字节，按小端读成 64 位整数。 */
@@ -133,21 +119,68 @@ public final class WnyunLoginImport {
         }
     }
 
-    private static String tdataSummary(File dir) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("● tdata: ").append(dir.getName()).append('\n');
-        sb.append("  key_datas: ").append(new File(dir, "key_datas").exists() ? "存在" : "缺失").append('\n');
-        File[] subs = dir.listFiles();
-        int dcs = 0;
-        if (subs != null) {
-            for (File f : subs) {
-                if (f.isDirectory() && f.getName().matches("[0-9A-Fa-f]{16}")) {
-                    dcs++;
-                }
-            }
+    /* ---------------- 注入 + 登录 ---------------- */
+
+    private static void applySession(LoginActivity activity, String fileName, SessionData data) {
+        final int account = UserConfig.selectedAccount;
+        final ConnectionsManager cm = ConnectionsManager.getInstance(account);
+        StringBuilder log = new StringBuilder();
+        log.append("● ").append(fileName).append('\n');
+        log.append("  dc_id=").append(data.dcId)
+           .append("，auth_key=256B，auth_key_id=0x").append(Long.toHexString(data.keyId)).append('\n');
+
+        try {
+            // 1) 注入永久授权并恢复网络
+            cm.setAuthKey(data.dcId, data.key, data.keyId);
+            cm.resumeNetworkMaybe();
+            log.append("  授权已注入，正在验证…\n");
+        } catch (Throwable t) {
+            activity.showWnyunImportResult(log.append("  注入失败: ").append(t).toString(), false);
+            return;
         }
-        sb.append("  数据目录: ").append(dcs).append(" 个\n");
-        sb.append("  ⚠ tdata 为桌面版加密格式，需先解密出 auth_key 才能注入（见文档）\n");
-        return sb.toString();
+
+        // 2) 用 InputUserSelf 取回自身用户（无需知道 userId）
+        TLRPC.TL_users_getUsers req = new TLRPC.TL_users_getUsers();
+        req.id.add(new TLRPC.TL_inputUserSelf());
+        final StringBuilder logFinal = log;
+        cm.sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (error != null) {
+                activity.showWnyunImportResult(
+                        logFinal.append("  取回账号失败: ").append(error.text).toString(), false);
+                return;
+            }
+            TLRPC.User self = extractSelf(response);
+            if (self == null) {
+                activity.showWnyunImportResult(
+                        logFinal.append("  未取得自身用户信息").toString(), false);
+                return;
+            }
+            // 3) 写入当前用户（内部会设置 clientUserId）
+            UserConfig userConfig = UserConfig.getInstance(account);
+            userConfig.setCurrentUser(self);
+            userConfig.saveConfig(true);
+            cm.setUserId(self.id);
+            MessagesController.getInstance(account).putUsers(new ArrayList<TLRPC.User>() {{ add(self); }}, false);
+
+            logFinal.append("  登录成功：").append(self.first_name)
+                    .append(self.last_name != null ? " " + self.last_name : "")
+                    .append(" (id=").append(self.id).append(")\n");
+            activity.showWnyunImportResult(logFinal.toString(), true);
+        }));
+    }
+
+    private static TLRPC.User extractSelf(Object response) {
+        // users.getUsers 返回 Vector（不是 ArrayList），与官方 reloadUser 的写法一致
+        java.util.List<?> list = null;
+        if (response instanceof Vector) {
+            list = ((Vector<?>) response).objects;
+        } else if (response instanceof ArrayList) {
+            list = (ArrayList<?>) response;
+        }
+        if (list == null) return null;
+        for (Object o : list) {
+            if (o instanceof TLRPC.User) return (TLRPC.User) o;
+        }
+        return null;
     }
 }
