@@ -31,7 +31,7 @@
 1. **解析层（Java 可做）**——已落地只读解析：
    - `*.session`：Telethon / Pyrogram 的 SQLite，`sessions` 表含 `dc_id, auth_key`。
    - `tdata/`：桌面版目录，含 `key_datas` + `D877F783D5D3EF8C/` 等，为**加密格式**，需解密。
-2. **注入层（必须改 native tgnet）**——尚未落地，原因：无法在本机编译验证，盲改 C++ 极易导致构建失败。
+2. **注入层（改 native tgnet）**——**已实现并通过 CI 编译**（见下）。
 
 ### 注入层：已实现（session 路径）
 
@@ -43,13 +43,13 @@
 - `WnyunLoginImport`：解析 `.session` 的 `dc_id/auth_key`，计算 `auth_key_id = SHA1(key) 末8字节小端`（与官方 `engineKeyId()` 完全一致），注入并 `resumeNetwork`
 
 ### 仍需真机验证的点
-`tgnet.dat` 是 `uint32 size + 裸字节流`（`Config.cpp`），**永久授权 key 明文存储、无加密**，因此理论上可在 Java 侧直接生成同构文件，但更稳妥的是新增 JNI：
 
-- `Datacenter.h/.cpp`：新增 `void setPermanentAuthKey(ByteArray *key, int64_t keyId)`，内部 `clearAuthKey(HandshakeTypePerm)` 后赋值 `authKeyPerm/authKeyPermId`、`authorized=true`。
-- `ConnectionsManager.cpp`：新增 `setAuthKey(dcId, key, keyId)`，在 `scheduleTask` 中操作对应 `Datacenter` 并 `saveConfig()`。
-- `TgNetWrapper.cpp`：`JNINativeMethod` 注册 `native_setAuthKey`。
-- `ConnectionsManager.java`：声明并封装 `native_setAuthKey`。
-- Java 收尾：`setUserId()` → `resumeNetwork()` → 拉 `getDifference()` → 跳 `MainTabsActivity`。
+编译已通过，但**免验证码登录能否真正进入主界面，必须真机验证**。已知缺口：
+
+1. **缺少 userId**：session 文件只有 `dc_id + auth_key`，没有账号 userId。注入后 tgnet 虽已授权，但 `UserConfig.clientUserId` 仍为 0，界面可能停在登录页。
+   完整链路还需：用 `users.getUsers([InputUserSelf])` 取回自身用户 → 写 `UserConfig.clientUserId` → `loadConfig()` → 跳 `MainTabsActivity`。
+2. **引擎模式**：`AppGlobalConfig.androidMtprotoEngine` 开启时，permanent key 与 `tgnet_engine.dat` 的临时 key 绑定，注入后建议清理该文件。
+3. 建议只使用**自己的** session 文件测试（MTProto 授权 = 完整账号访问权）。
 
 ### 关键风险（务必知道）
 - **绝不能调用 `cleanup(true)`**：会 `clearAuthKey(HandshakeTypeAll)` 把注入的 key 销毁。
@@ -57,7 +57,8 @@
 - `auth.importAuthorization` 的 bytes 是服务端签发的迁移包，**不能**由 tdata/session 构造，此路不通。
 - tdata 解密需要实现桌面版本地加密（AES-IGE + 口令派生），是独立的大工程。
 
-> 当前 App 内按钮只做「扫描 + 解析 + 展示」，未执行注入；待 native 层实现并真机验证后再接入。
+> 当前状态：App 内按钮会解析 `.session` 并**实际调用注入**（`native_setAuthKey` + `resumeNetworkMaybe`），
+> 但因缺少 userId 回填，能否直接进主界面需真机验证；tdata 仍需解密后才能走同一条注入路径。
 
 ## 三、已知限制
 1. ViewPager 仍有第 2 页（原联系人页）；Tab 点击已改为唤起搜索，但**手势左滑**仍可能翻到该页，建议后续在 `onPositionChanged` 里强制回跳。
