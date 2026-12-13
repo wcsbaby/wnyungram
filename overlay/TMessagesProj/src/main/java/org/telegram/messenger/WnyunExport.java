@@ -430,4 +430,45 @@ public final class WnyunExport {
                     | ((b[off + 2] & 0xFF) << 8) | (b[off + 3] & 0xFF);
         }
     }
+
+    /* ---------------- 工具方法 ---------------- */
+
+    private static void putEntry(ZipOutputStream zos, String path, byte[] data) throws IOException {
+        ZipEntry e = new ZipEntry(path);
+        zos.putNextEntry(e);
+        if (data != null && data.length > 0) zos.write(data);
+        zos.closeEntry();
+    }
+
+    /** TDF$ 容器：magic(4) + version(4 小端) + len(4 大端) + body */
+    private static byte[] buildTdf(byte[] body, int version) {
+        try {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            bos.write("TDF$".getBytes("UTF-8"));
+            bos.write(intLittleEndian(version));
+            bos.write(intBigEndian(body.length));
+            bos.write(body);
+            return bos.toByteArray();
+        } catch (Throwable t) {
+            FileLog.e("WNYUN buildTdf: " + t);
+            return new byte[0];
+        }
+    }
+
+    private static byte[] intBigEndian(int v) {
+        return new byte[]{(byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v};
+    }
+
+    private static byte[] intLittleEndian(int v) {
+        return new byte[]{(byte) v, (byte) (v >>> 8), (byte) (v >>> 16), (byte) (v >>> 24)};
+    }
+
+    private static byte[] longBytes(long v) {
+        byte[] b = new byte[8];
+        for (int i = 7; i >= 0; i--) {
+            b[i] = (byte) (v & 0xFF);
+            v >>>= 8;
+        }
+        return b;
+    }
 }
