@@ -33,7 +33,16 @@
    - `tdata/`：桌面版目录，含 `key_datas` + `D877F783D5D3EF8C/` 等，为**加密格式**，需解密。
 2. **注入层（必须改 native tgnet）**——尚未落地，原因：无法在本机编译验证，盲改 C++ 极易导致构建失败。
 
-### 注入层的正确做法（需在 CI + 真机验证）
+### 注入层：已实现（session 路径）
+
+已新增：
+- `Datacenter::setPermanentAuthKey(ByteArray*, int64_t)`（`tgnet/Datacenter.h|cpp`）
+- `ConnectionsManager::setAuthKey(int32_t dcId, ByteArray*, int64_t)`（`tgnet/ConnectionsManager.h|cpp`），内部 `scheduleTask` → 注入 → `saveConfig()` → `reconnect()`
+- JNI 注册 `native_setAuthKey (II[BJ)V`（`TgNetWrapper.cpp`）
+- Java 封装 `ConnectionsManager.setAuthKey()` + `native_setAuthKey`
+- `WnyunLoginImport`：解析 `.session` 的 `dc_id/auth_key`，计算 `auth_key_id = SHA1(key) 末8字节小端`（与官方 `engineKeyId()` 完全一致），注入并 `resumeNetwork`
+
+### 仍需真机验证的点
 `tgnet.dat` 是 `uint32 size + 裸字节流`（`Config.cpp`），**永久授权 key 明文存储、无加密**，因此理论上可在 Java 侧直接生成同构文件，但更稳妥的是新增 JNI：
 
 - `Datacenter.h/.cpp`：新增 `void setPermanentAuthKey(ByteArray *key, int64_t keyId)`，内部 `clearAuthKey(HandshakeTypePerm)` 后赋值 `authKeyPerm/authKeyPermId`、`authorized=true`。
