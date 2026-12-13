@@ -1719,6 +1719,41 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
     }
 
+    /** WNYUN: 展示检测到的账号列表，可选择一个登录或全部登录。 */
+    public void showWnyunAccountChooser(final java.util.ArrayList<org.telegram.messenger.WnyunLoginImport.Account> accounts) {
+        if (getParentActivity() == null) {
+            return;
+        }
+        final org.telegram.ui.ActionBar.BottomSheet.Builder builder =
+                new org.telegram.ui.ActionBar.BottomSheet.Builder(getParentActivity());
+        builder.setTitle("检测到 " + accounts.size() + " 个账号");
+
+        CharSequence[] items = new CharSequence[accounts.size() + 1];
+        for (int i = 0; i < accounts.size(); i++) {
+            org.telegram.messenger.WnyunLoginImport.Account a = accounts.get(i);
+            items[i] = (a.type == org.telegram.messenger.WnyunLoginImport.Account.TYPE_SESSION ? "📱 " : "📦 ")
+                    + a.name
+                    + (a.type == org.telegram.messenger.WnyunLoginImport.Account.TYPE_SESSION ? "（session，可登录）" : "（tdata，需解密）");
+        }
+        items[accounts.size()] = "▶ 全部登录";
+
+        builder.setItems(items, (dialog, which) -> {
+            if (which == accounts.size()) {
+                needShowProgress(0, false);
+                org.telegram.messenger.WnyunLoginImport.loginAll(LoginActivity.this, accounts);
+            } else {
+                org.telegram.messenger.WnyunLoginImport.Account a = accounts.get(which);
+                if (a.type == org.telegram.messenger.WnyunLoginImport.Account.TYPE_TDATA) {
+                    org.telegram.messenger.WnyunLoginImport.loginAccount(LoginActivity.this, a);
+                } else {
+                    needShowProgress(0, false);
+                    org.telegram.messenger.WnyunLoginImport.loginAccount(LoginActivity.this, a);
+                }
+            }
+        });
+        showDialog(builder.create());
+    }
+
     /** WNYUN: 显示导入结果；成功则直接进入主界面。 */
     public void showWnyunImportResult(String text, boolean success) {
         if (isFinishing()) return;

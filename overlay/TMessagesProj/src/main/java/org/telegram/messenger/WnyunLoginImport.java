@@ -42,12 +42,18 @@ public final class WnyunLoginImport {
             activity.showWnyunImportResult("未选择文件", false);
             return;
         }
+        String name = displayName(uri).toLowerCase();
         File local = copyUriToTemp(context, uri);
         if (local == null) {
             activity.showWnyunImportResult("无法读取所选文件（权限或格式问题）", false);
             return;
         }
-        if (local.getName().toLowerCase().endsWith(".session")) {
+        // 压缩包：解压后扫描所有账号
+        if (name.endsWith(".zip") || name.endsWith(".tar") || name.endsWith(".gz")) {
+            handleArchive(context, local, activity);
+            return;
+        }
+        if (name.endsWith(".session")) {
             SessionData data = parseSession(local);
             if (data == null) {
                 activity.showWnyunImportResult("● " + displayName(uri)
@@ -55,16 +61,149 @@ public final class WnyunLoginImport {
                 return;
             }
             applySession(activity, displayName(uri), data);
+            return;
+        }
+        // 其余按 tdata 目录处理
+        File parent = local.getParentFile();
+        if (parent != null && hasTdataMarkers(parent)) {
+            showTdataOnly(activity, parent);
         } else {
-            // 选中的是 tdata 目录里的文件：尝试以其父目录当作 tdata
-            File parent = local.getParentFile();
-            if (parent != null && hasTdataMarkers(parent)) {
-                activity.showWnyunImportResult(tdataSummary(parent), false);
-            } else {
-                activity.showWnyunImportResult("● " + displayName(uri)
-                        + "\n  不是 .session 文件；tdata 需选择整个 tdata 文件夹（见下方说明）", false);
+            activity.showWnyunImportResult("● " + displayName(uri)
+                    + "\n  未识别格式：支持 .session 文件、tdata 文件夹、.zip 账号包", false);
+        }
+    }
+
+    /* ---------------- 多账号包（zip） ---------------- */
+
+    /** 一个可登录账号。 */
+    public static final class Account {
+        public static final int TYPE_SESSION = 1;
+        public static final int TYPE_TDATA = 2;
+        public final int type;
+        public final String name;
+        public final File file; // session 文件，或 tdata 目录
+        Account(int type, String name, File file) { this.type = type; this.name = name; this.file = file; }
+    }
+
+    /** 解压账号包并扫描出所有账号。 */
+    private static void handleArchive(Context context, File archive, LoginActivity activity) {
+        File outDir = new File(context.getCacheDir(), "wnyimport_" + System.currentTimeMillis());
+        int count = unzip(archive, outDir);
+        if (count <= 0) {
+            activity.showWnyunImportResult("压缩包解压失败或为空", false);
+            return;
+        }
+        java.util.ArrayList<Account> accounts = scanAccounts(outDir);
+        if (accounts.isEmpty()) {
+            activity.showWnyunImportResult(
+                    "未检测到可用的账号\n\n已解压 " + count + " 个文件，但没有找到：\n"
+                    + "• *.session 文件\n• */tdata/key_datas\n\n"
+                    + "请确认账号包内是否含完整 tdata（标准 tdata 除 key_datas 外还需 D877F783D5D3EF8C/ 下的数据文件）", false);
+            return;
+        }
+        activity.showWnyunAccountChooser(accounts);
+    }
+
+    /** 简易 zip 解压（防目录穿越）。 */
+    private static int unzip(File zipFile, File outDir) {
+        int files = 0;
+        java.util.zip.ZipInputStream zin = null;
+        try {
+            if (!outDir.exists() && !outDir.mkdirs()) return 0;
+            zin = new java.util.zip.ZipInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(zipFile)));
+            java.util.zip.ZipEntry e;
+            byte[] buf = new byte[8192];
+            while ((e = zin.getNextEntry()) != null) {
+                String entryName = e.getName();
+                if (entryName.contains("..")) continue; // 防穿越
+                File target = new File(outDir, entryName);
+                if (e.isDirectory()) { target.mkdirs(); continue; }
+                File parent = target.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(target);
+                try {
+                    int n;
+                    while ((n = zin.read(buf)) > 0) fos.write(buf, 0, n);
+                } finally { fos.close(); }
+                files++;
+            }
+        } catch (Throwable t) {
+            FileLog.e("WNYUN unzip: " + t);
+        } finally {
+            if (zin != null) try { zin.close(); } catch (Throwable ignored) {}
+        }
+        return files;
+    }
+
+    /** 递归扫描账号：.session 文件 + 含 key_datas 的 tdata 目录。 */
+    private static java.util.ArrayList<Account> scanAccounts(File dir) {
+        java.util.ArrayList<Account> list = new java.util.ArrayList<>();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        java.util.ArrayList<File> stack = new java.util.ArrayList<>();
+        stack.add(dir);
+        while (!stack.isEmpty()) {
+            File cur = stack.remove(stack.size() - 1);
+            File[] children = cur.listFiles();
+            if (children == null) continue;
+            for (File f : children) {
+                if (f.isDirectory()) {
+                    if (new File(f, "key_datas").exists()) {
+                        String name = f.getParentFile() != null ? f.getParentFile().getName() : f.getName();
+                        if (seen.add("tdata:" + name)) list.add(new Account(Account.TYPE_TDATA, name, f));
+                    } else {
+                        stack.add(f);
+                    }
+                } else if (f.getName().toLowerCase().endsWith(".session")) {
+                    String name = f.getName().substring(0, f.getName().length() - 8);
+                    if (seen.add("sess:" + name)) list.add(new Account(Account.TYPE_SESSION, name, f));
+                }
             }
         }
+        return list;
+    }
+
+    /** 登录选中的单个账号。 */
+    public static void loginAccount(LoginActivity activity, Account acc) {
+        if (acc == null) return;
+        if (acc.type == Account.TYPE_SESSION) {
+            SessionData data = parseSession(acc.file);
+            if (data == null) {
+                activity.showWnyunImportResult("● " + acc.name + "\n  session 解析失败", false);
+                return;
+            }
+            applySession(activity, acc.name, data);
+        } else {
+            showTdataOnly(activity, acc.file);
+        }
+    }
+
+    /** 依次尝试登录全部可登录账号（session 有效者）。 */
+    public static void loginAll(LoginActivity activity, java.util.ArrayList<Account> accounts) {
+        if (accounts == null || accounts.isEmpty()) return;
+        StringBuilder sb = new StringBuilder("批量登录结果：\n");
+        int ok = 0, tdata = 0, fail = 0;
+        Account firstOk = null;
+        SessionData firstData = null;
+        for (Account acc : accounts) {
+            if (acc.type == Account.TYPE_TDATA) { tdata++; continue; }
+            SessionData d = parseSession(acc.file);
+            if (d == null) { fail++; sb.append("  ✗ ").append(acc.name).append("（session 无效）\n"); continue; }
+            ok++;
+            if (firstData == null) { firstData = d; firstOk = acc; }
+            sb.append("  ✓ ").append(acc.name).append("（可登录）\n");
+        }
+        if (tdata > 0) sb.append("  ⚠ ").append(tdata).append(" 个 tdata 账号需先解密\n");
+        if (firstData == null) {
+            activity.showWnyunImportResult(sb.append("\n没有可登录的 session 账号").toString(), false);
+            return;
+        }
+        sb.append("\n实际登录第一个可用账号：").append(firstOk.name);
+        applySession(activity, firstOk.name, firstData);
+    }
+
+    /** tdata 目录提示（解密未实现）。 */
+    private static void showTdataOnly(LoginActivity activity, File tdataDir) {
+        activity.showWnyunImportResult(tdataSummary(tdataDir), false);
     }
 
     /** 把 SAF 返回的 Uri 复制到临时文件，便于 SQLite 只读打开。 */
