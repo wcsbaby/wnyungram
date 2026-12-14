@@ -124,7 +124,6 @@ import org.json.JSONObject;
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.WnyunLoginImport; // WNYUN: tdata/session 导入
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.AuthTokensHelper;
 import org.telegram.messenger.BillingController;
@@ -1183,32 +1182,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
-        if (requestCode == WNYUN_REQUEST_KEYDATAS) {
-            if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
-                needHideProgress(true);
-                return;
-            }
-            needShowProgress(0, false);
-            WnyunLoginImport.importFromUri(getContext(), data.getData(), LoginActivity.this);
-            return;
-        }
-        if (requestCode == WNYUN_REQUEST_SESSION || requestCode == WNYUN_REQUEST_TDATA) {
-            if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
-                needHideProgress(true);
-                return;
-            }
-            final android.net.Uri uri = data.getData();
-            if (requestCode == WNYUN_REQUEST_TDATA) {
-                // tdata 目录：目前仅做识别与提示（解密未实现）
-                String path = uri.getPath();
-                showWnyunImportResult("已选择 tdata 目录：\n" + path
-                        + "\n\ntdata 为桌面版加密格式，需先解密出 auth_key 才能登录（详见说明）。", false);
-                return;
-            }
-            needShowProgress(0, false);
-            WnyunLoginImport.importFromUri(getContext(), uri, LoginActivity.this);
-            return;
-        }
         LoginActivityRegisterView registerView = (LoginActivityRegisterView) views[VIEW_REGISTER];
         if (registerView != null) {
             registerView.imageUpdater.onActivityResult(requestCode, resultCode, data);
@@ -1657,164 +1630,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
     }
 
-    private static final int WNYUN_REQUEST_SESSION = 9001;
-    private static final int WNYUN_REQUEST_TDATA = 9002;
-    private static final int WNYUN_REQUEST_KEYDATAS = 9003;
-
-    /** WNYUN: 弹出「选择 session 文件 / 选择 tdata 文件夹」菜单。 */
-    public void showWnyunImportPicker() {
-        if (getParentActivity() == null) {
-            return;
-        }
-        final org.telegram.ui.ActionBar.BottomSheet.Builder builder =
-                new org.telegram.ui.ActionBar.BottomSheet.Builder(getParentActivity());
-        builder.setTitle("导入登录");
-        CharSequence[] items = new CharSequence[]{
-                "选择 .session 文件",
-                "选择 tdata 文件夹",
-                "查看说明"
-        };
-        builder.setItems(items, (dialog, which) -> {
-            if (which == 0) {
-                openWnyunFilePicker();
-            } else if (which == 1) {
-                openWnyunFolderPicker();
-            } else {
-                showWnyunImportResult(
-                        "使用说明：\n"
-                        + "1) .session：选择 Telethon/Pyrogram 导出的 .session 文件，选中后自动登录。\n"
-                        + "2) tdata：选择桌面版导出的 tdata 文件夹；tdata 为加密格式，需先解密（详见文档）。\n"
-                        + "3) 也支持把文件放到：\n" + getContext().getExternalFilesDir(null) + "/import/", false);
-            }
-        });
-        showDialog(builder.create());
-    }
-
-    private void openWnyunFilePicker() {
-        // WNYUN: 用 createChooser 强制弹出"应用选择器"，让用户自己挑任意文件管理器
-        try {
-            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
-            pick.setType("*/*");
-            pick.addCategory(Intent.CATEGORY_OPENABLE);
-            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            // 列出所有能处理该 Intent 的应用（含第三方文件管理器）
-            Intent chooser = Intent.createChooser(pick, "选择文件管理器");
-            startActivityForResult(chooser, WNYUN_REQUEST_SESSION);
-        } catch (Throwable t) {
-            FileLog.e(t);
-            // 兜底：直接用 OPEN_DOCUMENT（系统文档选择器）
-            try {
-                Intent fallback = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                fallback.setType("*/*");
-                fallback.addCategory(Intent.CATEGORY_OPENABLE);
-                fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                startActivityForResult(fallback, WNYUN_REQUEST_SESSION);
-            } catch (Throwable t2) {
-                FileLog.e(t2);
-                showWnyunImportResult("无法打开文件管理器", false);
-            }
-        }
-    }
-
-    /** WNYUN: tdata 支持两种选法（很多 ROM 的目录选择器只有一个，套 createChooser 会直接失效）。 */
-    private void openWnyunFolderPicker() {
-        final org.telegram.ui.ActionBar.BottomSheet.Builder builder =
-                new org.telegram.ui.ActionBar.BottomSheet.Builder(getParentActivity());
-        builder.setTitle("选择 tdata 的方式");
-        builder.setItems(new CharSequence[]{
-                "选择 tdata 文件夹（系统目录选择器）",
-                "选择 key_datas 文件（可挑任意文件管理器）",
-                "选择包含 tdata 的压缩包（.zip）"
-        }, (dialog, which) -> {
-            if (which == 0) {
-                openWnyunTreePicker();
-            } else if (which == 1) {
-                openWnyunKeyDatasPicker();
-            } else {
-                openWnyunFilePicker();
-            }
-        });
-        showDialog(builder.create());
-    }
-
-    /** 系统目录选择器（ACTION_OPEN_DOCUMENT_TREE 不能套 createChooser，否则多半无响应）。 */
-    private void openWnyunTreePicker() {
-        try {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-            startActivityForResult(intent, WNYUN_REQUEST_TDATA);
-        } catch (Throwable t) {
-            FileLog.e(t);
-            showWnyunImportResult("此设备不支持目录选择，请改用「选择 key_datas 文件」或压缩包", false);
-        }
-    }
-
-    /** 通过普通文件选择器挑 key_datas（可挑任意文件管理器），再推断 tdata 目录。 */
-    private void openWnyunKeyDatasPicker() {
-        try {
-            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
-            pick.setType("*/*");
-            pick.addCategory(Intent.CATEGORY_OPENABLE);
-            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            Intent chooser = Intent.createChooser(pick, "选择 key_datas 文件");
-            startActivityForResult(chooser, WNYUN_REQUEST_KEYDATAS);
-        } catch (Throwable t) {
-            FileLog.e(t);
-            showWnyunImportResult("无法打开文件管理器", false);
-        }
-    }
-
-    /** WNYUN: 展示检测到的账号列表，可选择一个登录或全部登录。 */
-    public void showWnyunAccountChooser(final java.util.ArrayList<org.telegram.messenger.WnyunLoginImport.Account> accounts) {
-        if (getParentActivity() == null) {
-            return;
-        }
-        final org.telegram.ui.ActionBar.BottomSheet.Builder builder =
-                new org.telegram.ui.ActionBar.BottomSheet.Builder(getParentActivity());
-        builder.setTitle("检测到 " + accounts.size() + " 个账号");
-
-        CharSequence[] items = new CharSequence[accounts.size() + 1];
-        for (int i = 0; i < accounts.size(); i++) {
-            org.telegram.messenger.WnyunLoginImport.Account a = accounts.get(i);
-            items[i] = (a.type == org.telegram.messenger.WnyunLoginImport.Account.TYPE_SESSION ? "📱 " : "📦 ")
-                    + a.name
-                    + (a.type == org.telegram.messenger.WnyunLoginImport.Account.TYPE_SESSION ? "（session，可登录）" : "（tdata，需解密）");
-        }
-        items[accounts.size()] = "▶ 全部登录";
-
-        builder.setItems(items, (dialog, which) -> {
-            if (which == accounts.size()) {
-                needShowProgress(0, false);
-                org.telegram.messenger.WnyunLoginImport.loginAll(LoginActivity.this, accounts);
-            } else {
-                org.telegram.messenger.WnyunLoginImport.Account a = accounts.get(which);
-                if (a.type == org.telegram.messenger.WnyunLoginImport.Account.TYPE_TDATA) {
-                    org.telegram.messenger.WnyunLoginImport.loginAccount(LoginActivity.this, a);
-                } else {
-                    needShowProgress(0, false);
-                    org.telegram.messenger.WnyunLoginImport.loginAccount(LoginActivity.this, a);
-                }
-            }
-        });
-        showDialog(builder.create());
-    }
-
-    /** WNYUN: 显示导入结果；成功则直接进入主界面。 */
-    public void showWnyunImportResult(String text, boolean success) {
-        if (isFinishing()) return;
-        needHideProgress(true);
-        BulletinFactory.of(this).createSimpleBulletin(R.raw.chats_infotip, text).show();
-        if (success) {
-            AndroidUtilities.runOnUIThread(() -> {
-                try {
-                    needFinishActivity(false, false, 0);
-                } catch (Throwable t) {
-                    FileLog.e(t);
-                }
-            }, 600);
-        }
-    }
 
     private void needFinishActivity(boolean afterSignup, boolean showSetPasswordConfirm, int otherwiseRelogin) {
         if (getParentActivity() != null) {
@@ -2283,15 +2098,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             subtitleView.setLineSpacing(dp(2), 1.0f);
             addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 8, 32, 0));
 
-            // WNYUN: 登录页新增「导入 tdata / session」入口
-            final TextView importButton = new TextView(context);
-            importButton.setText("导入 tdata / session 登录");
-            importButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-            importButton.setGravity(Gravity.CENTER);
-            ThemeBind.textColor(importButton, Theme.key_windowBackgroundWhiteBlueText4);
-            importButton.setPadding(dp(8), dp(12), dp(8), dp(12));
-            importButton.setOnClickListener(v -> showWnyunImportPicker());
-            addView(importButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 0, 32, 0));
 
             countryButton = new TextViewSwitcher(context);
             countryButton.setFactory(() -> {

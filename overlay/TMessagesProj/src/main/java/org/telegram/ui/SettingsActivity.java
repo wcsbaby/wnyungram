@@ -77,7 +77,6 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.WnyunRemoteConfig;
-import org.telegram.messenger.WnyunExport;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -814,9 +813,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     android.text.TextUtils.isEmpty(WnyunRemoteConfig.channelTitle) ? "@" + wnyunChannel : WnyunRemoteConfig.channelTitle));
         }
 
-        // WNYUN: 账号包导出工具
-        items.add(SettingCell.Factory.of(1002, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom,
-                R.drawable.settings_data, "导出账号包", "生成 .session 与 tdata 包"));
 
         items.add(UItem.asShadow(null));
         if (!walletAbove && getMessagesController().config.walletAvailable.get()) {
@@ -948,24 +944,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             case 10:
                 presentSettingFragment(new LanguageSelectActivity());
                 break;
-            case 1002: { // WNYUN: 导出账号包（先生成，再让用户自选保存位置）
-                final WnyunExport.Payload payload = WnyunExport.buildPayload(getContext());
-                if (!payload.ok) {
-                    org.telegram.ui.Components.BulletinFactory.of(SettingsActivity.this)
-                            .createSimpleBulletin(R.raw.chats_infotip, payload.message).show();
-                    break;
-                }
-                wnyunPendingSession = payload.sessionBytes;
-                wnyunPendingTdata = payload.tdataZipBytes;
-                wnyunPendingBase = payload.baseName;
-                wnyunPendingInfo = payload.message;
-                wnyunPendingDc = payload.dcId;
-                wnyunPendingUser = payload.userId;
-                wnyunPendingKeyId = payload.keyId;
-                wnyunPendingKey = payload.authKey;
-                openWnyunExportPicker();
-                break;
-            }
             case 1001: // WNYUN: 打开官方频道
                 if (!android.text.TextUtils.isEmpty(WnyunRemoteConfig.channelUsername)) {
                     MessagesController.getInstance(currentAccount)
@@ -1051,103 +1029,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         }
         return false;
-    }
-
-    // WNYUN: 导出账号包待保存的数据
-    private byte[] wnyunPendingSession;
-    private byte[] wnyunPendingTdata;
-    private String wnyunPendingBase;
-    private String wnyunPendingInfo;
-    private int wnyunPendingDc;
-    private long wnyunPendingUser;
-    private long wnyunPendingKeyId;
-    private byte[] wnyunPendingKey;
-    private static final int WNYUN_REQUEST_SAVE_SESSION = 9101;
-    private static final int WNYUN_REQUEST_SAVE_TDATA = 9102;
-
-    /** WNYUN: 让用户选择保存位置（两个包分别选）。 */
-    private void openWnyunExportPicker() {
-        final org.telegram.ui.ActionBar.BottomSheet.Builder builder =
-                new org.telegram.ui.ActionBar.BottomSheet.Builder(getParentActivity());
-        builder.setTitle("导出账号包");
-        builder.setItems(new CharSequence[]{
-                "保存 .session 文件（可选择任意目录）",
-                "保存 tdata 压缩包（可选择任意目录）",
-                "两个都保存"
-        }, (dialog, which) -> {
-            if (which == 0) {
-                saveWnyunFile(WNYUN_REQUEST_SAVE_SESSION, "application/octet-stream", wnyunPendingBase + ".session");
-            } else if (which == 1) {
-                saveWnyunFile(WNYUN_REQUEST_SAVE_TDATA, "application/zip", wnyunPendingBase + "_tdata.zip");
-            } else {
-                saveWnyunFile(WNYUN_REQUEST_SAVE_SESSION, "application/octet-stream", wnyunPendingBase + ".session");
-            }
-        });
-        showDialog(builder.create());
-    }
-
-    private void saveWnyunFile(int requestCode, String mime, String fileName) {
-        try {
-            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType(mime);
-            intent.putExtra(Intent.EXTRA_TITLE, fileName);
-            startActivityForResult(intent, requestCode);
-        } catch (Throwable t) {
-            FileLog.e(t);
-            org.telegram.ui.Components.BulletinFactory.of(SettingsActivity.this)
-                    .createSimpleBulletin(R.raw.chats_infotip, "无法打开保存对话框").show();
-        }
-    }
-
-    @Override
-    public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
-        if (requestCode == WNYUN_REQUEST_SAVE_SESSION || requestCode == WNYUN_REQUEST_SAVE_TDATA) {
-            if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
-                return;
-            }
-            final boolean isSession = requestCode == WNYUN_REQUEST_SAVE_SESSION;
-            final byte[] bytes = isSession ? wnyunPendingSession : wnyunPendingTdata;
-            final android.net.Uri uri = data.getData();
-            if (bytes == null || bytes.length == 0) {
-                org.telegram.ui.Components.BulletinFactory.of(SettingsActivity.this)
-                        .createSimpleBulletin(R.raw.chats_infotip, "没有可保存的数据").show();
-                return;
-            }
-            try {
-                java.io.OutputStream os = getContext().getContentResolver().openOutputStream(uri);
-                if (os == null) {
-                    org.telegram.ui.Components.BulletinFactory.of(SettingsActivity.this)
-                            .createSimpleBulletin(R.raw.chats_infotip, "无法打开目标文件").show();
-                    return;
-                }
-                long written;
-                try {
-                    if (isSession) {
-                        written = WnyunExport.writeSessionTo(getContext(), os, wnyunPendingDc, wnyunPendingKey);
-                    } else {
-                        written = WnyunExport.writeTdataTo(os, wnyunPendingUser, wnyunPendingDc,
-                                wnyunPendingKey, wnyunPendingKeyId);
-                    }
-                } finally {
-                    os.close();
-                }
-                org.telegram.ui.Components.BulletinFactory.of(SettingsActivity.this)
-                        .createSimpleBulletin(R.raw.chats_infotip,
-                                "已保存" + (isSession ? " .session" : " tdata 包")
-                                        + "（" + written + " 字节）\n" + wnyunPendingInfo).show();
-                // 若是"两个都保存"的第一站，接着让用户选第二个位置
-                if (isSession && wnyunPendingTdata != null && wnyunPendingTdata.length > 0) {
-                    saveWnyunFile(WNYUN_REQUEST_SAVE_TDATA, "application/zip", wnyunPendingBase + "_tdata.zip");
-                }
-            } catch (Throwable t) {
-                FileLog.e(t);
-                org.telegram.ui.Components.BulletinFactory.of(SettingsActivity.this)
-                        .createSimpleBulletin(R.raw.chats_infotip, "保存失败：" + t.getClass().getSimpleName()).show();
-            }
-            return;
-        }
-        super.onActivityResultFragment(requestCode, resultCode, data);
     }
 
     public String getVersionName() {
