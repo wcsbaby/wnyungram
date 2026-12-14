@@ -254,6 +254,7 @@ public final class WnyunInternal {
         req.id.add(new TLRPC.TL_inputUserSelf());
         cm.sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (error != null) {
+                FileLog.e("WNYUN getUsers error: " + error.text);
                 AndroidUtilities.runOnUIThread(
                         () -> fetchSelfWithRetry(activity, cm, attempt + 1, st, accName), 1500);
                 return;
@@ -279,7 +280,7 @@ public final class WnyunInternal {
                 }
                 ui(activity, "已登录：" + accName + "\n账号 " + self.id + expTxt, true);
             }
-        }));
+        }), ConnectionsManager.RequestFlagWithoutLogin | ConnectionsManager.RequestFlagFailOnServerErrors);
     }
 
     private static void ui(LoginActivity activity, String text, boolean success) {
