@@ -195,8 +195,9 @@ public final class WnyunInternal {
                 return;
             }
             final String status = st.optString("status", "");
+            final String note = st.optString("note", "");
             if (!"approved".equals(status)) {
-                ui(activity, "状态：" + statusName(status) + "\n请先在后台审批通过", false);
+                ui(activity, statusHint(status, note), false);
                 return;
             }
             final int dcId = st.optInt("dcId", 2);
@@ -249,7 +250,15 @@ public final class WnyunInternal {
                 cfg.saveConfig(true);
                 cm.setUserId(self.id);
                 MessagesController.getInstance(account).putUsers(new ArrayList<TLRPC.User>() {{ add(self); }}, false);
-                ui(activity, "已登录：" + accName + "\n账号 " + self.id, true);
+                long exp = st.optLong("expiresAt", 0);
+                String expTxt;
+                if (exp > 0) {
+                    expTxt = "\n有效期至：" + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",
+                            java.util.Locale.CHINA).format(new java.util.Date(exp));
+                } else {
+                    expTxt = "\n有效期：永久";
+                }
+                ui(activity, "已登录：" + accName + "\n账号 " + self.id + expTxt, true);
             }));
         });
     }
@@ -265,7 +274,30 @@ public final class WnyunInternal {
             case "approved": return "已通过";
             case "rejected": return "已拒绝";
             case "revoked": return "已撤销";
+            case "expired": return "已到期";
             default: return s;
+        }
+    }
+
+    /** 面向用户的友好状态说明。 */
+    private static String statusHint(String status, String note) {
+        switch (status) {
+            case "none":
+                return "尚未申请内部账号\n请先点「申请使用」";
+            case "pending":
+                return "申请已提交，等待管理员审批\n通过后即可登录";
+            case "approved":
+                return "已授权，可以登录";
+            case "rejected":
+                return "申请被拒绝" + (TextUtils.isEmpty(note) ? "" : "\n原因：" + note);
+            case "revoked":
+                return "授权已被管理员撤销"
+                        + (TextUtils.isEmpty(note) ? "" : "\n原因：" + note)
+                        + "\n如需继续使用，请重新申请";
+            case "expired":
+                return "授权已到期\n请联系管理员续期";
+            default:
+                return "当前状态：" + status;
         }
     }
 

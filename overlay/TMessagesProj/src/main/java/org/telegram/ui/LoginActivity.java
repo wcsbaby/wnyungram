@@ -1209,9 +1209,25 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     if (st == null) {
                         txt = "无法连接服务器";
                     } else {
+                        String s2 = st.optString("status", "none");
+                        long e2 = st.optLong("expiresAt", 0);
+                        String expTxt2;
+                        if (e2 > 0) {
+                            expTxt2 = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
+                                    .format(new java.util.Date(e2));
+                        } else if ("approved".equals(s2)) {
+                            expTxt2 = "永久";
+                        } else {
+                            expTxt2 = "—";
+                        }
                         txt = "设备：" + devId
-                                + "\n状态：" + st.optString("status", "none")
-                                + "\n账号：" + st.optString("accountName", "—");
+                                + "\n状态：" + s2
+                                + "\n账号：" + st.optString("accountName", "—")
+                                + "\n到期：" + expTxt2;
+                        String note2 = st.optString("note", "");
+                        if (note2 != null && note2.length() > 0) {
+                            txt += "\n备注：" + note2;
+                        }
                     }
                     final String out = txt;
                     AndroidUtilities.runOnUIThread(() -> showWnyunInternalResult(out, false));
