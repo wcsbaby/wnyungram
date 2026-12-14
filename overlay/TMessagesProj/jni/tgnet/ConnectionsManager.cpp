@@ -2122,6 +2122,9 @@ void ConnectionsManager::setAuthKey(int32_t datacenterId, ByteArray *key, int64_
             return;
         }
         datacenter->setPermanentAuthKey(key, keyId);
+        // WNYUN: 注入后必须把当前 DC 切到该 DC，否则仍连默认 DC2（那边没 key）导致登录失败
+        currentDatacenterId = datacenterId;
+        movingToDatacenterId = DEFAULT_DATACENTER_ID;
         saveConfig();
         reconnect(datacenterId, ConnectionTypeGeneric);
     });
