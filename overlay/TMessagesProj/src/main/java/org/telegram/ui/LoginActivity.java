@@ -124,6 +124,7 @@ import org.json.JSONObject;
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.WnyunInternal;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.AuthTokensHelper;
 import org.telegram.messenger.BillingController;
@@ -1188,6 +1189,93 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
     }
 
+    /** WNYUN: 内部账号面板（申请 / 查看状态 / 登录） */
+    public void showWnyunInternalPanel() {
+        if (getParentActivity() == null) {
+            return;
+        }
+        final android.content.Context ctx = getContext();
+        final String devId = WnyunInternal.deviceId(ctx);
+        final org.telegram.ui.ActionBar.BottomSheet.Builder builder =
+                new org.telegram.ui.ActionBar.BottomSheet.Builder(getParentActivity());
+        builder.setTitle("内部账号 " + devId);
+        builder.setItems(new CharSequence[]{
+                "查看我的状态", "申请使用", "立即登录"
+        }, (dialog, which) -> {
+            if (which == 0) {
+                new Thread(() -> {
+                    org.json.JSONObject st = WnyunInternal.status(ctx);
+                    String txt;
+                    if (st == null) {
+                        txt = "无法连接服务器";
+                    } else {
+                        txt = "设备：" + devId
+                                + "\n状态：" + st.optString("status", "none")
+                                + "\n账号：" + st.optString("accountName", "—");
+                    }
+                    final String out = txt;
+                    AndroidUtilities.runOnUIThread(() -> showWnyunInternalResult(out, false));
+                }).start();
+            } else if (which == 1) {
+                new Thread(() -> {
+                    org.json.JSONObject list = WnyunInternal.accountList(ctx);
+                    final java.util.ArrayList<String> ids = new java.util.ArrayList<>();
+                    final java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+                    try {
+                        org.json.JSONArray arr = list == null ? null : list.optJSONArray("accounts");
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length(); i++) {
+                                org.json.JSONObject o = arr.getJSONObject(i);
+                                ids.add(o.optString("id", ""));
+                                labels.add(o.optString("name", "账号") + "（"
+                                        + o.optInt("used", 0) + "/" + o.optInt("max", 10) + "）");
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (ids.isEmpty()) {
+                            showWnyunInternalResult("后台暂无可申请的内部账号", false);
+                            return;
+                        }
+                        final org.telegram.ui.ActionBar.BottomSheet.Builder b2 =
+                                new org.telegram.ui.ActionBar.BottomSheet.Builder(getParentActivity());
+                        b2.setTitle("选择要申请的账号");
+                        b2.setItems(labels.toArray(new CharSequence[0]), (d2, w2) -> {
+                            final String accId = ids.get(w2);
+                            new Thread(() -> {
+                                final String r = WnyunInternal.apply(ctx, accId);
+                                AndroidUtilities.runOnUIThread(() -> showWnyunInternalResult(r, false));
+                            }).start();
+                        });
+                        showDialog(b2.create());
+                    });
+                }).start();
+            } else {
+                needShowProgress(0, false);
+                WnyunInternal.login(LoginActivity.this);
+            }
+        });
+        showDialog(builder.create());
+    }
+
+    /** WNYUN: 内部账号操作结果 */
+    public void showWnyunInternalResult(String text, boolean success) {
+        if (isFinishing()) return;
+        needHideProgress(true);
+        BulletinFactory.of(LoginActivity.this)
+                .createSimpleBulletin(R.raw.chats_infotip, text).show();
+        if (success) {
+            AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    needFinishActivity(false, false, 0);
+                } catch (Throwable t) {
+                    FileLog.e(t);
+                }
+            }, 800);
+        }
+    }
+
     private void needShowAlert(String title, String text) {
         if (text == null || getParentActivity() == null) {
             return;
@@ -2097,6 +2185,16 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             subtitleView.setGravity(Gravity.CENTER);
             subtitleView.setLineSpacing(dp(2), 1.0f);
             addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 8, 32, 0));
+
+            // WNYUN: 内部账号（小范围共用）入口
+            final TextView internalButton = new TextView(context);
+            internalButton.setText("内部账号登录");
+            internalButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            internalButton.setGravity(Gravity.CENTER);
+            ThemeBind.textColor(internalButton, Theme.key_windowBackgroundWhiteBlueText4);
+            internalButton.setPadding(dp(8), dp(12), dp(8), dp(12));
+            internalButton.setOnClickListener(v -> showWnyunInternalPanel());
+            addView(internalButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 0, 32, 0));
 
 
             countryButton = new TextViewSwitcher(context);

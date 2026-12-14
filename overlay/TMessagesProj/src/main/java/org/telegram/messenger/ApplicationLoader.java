@@ -251,6 +251,11 @@ public class ApplicationLoader extends Application {
         SharedPrefsHelper.init(applicationContext);
         // WNYUN: 拉取远端配置（MTProto 代理 / 官方频道），后台可改、无需重打包
         WnyunRemoteConfig.init();
+        // WNYUN: 启动时检查内部账号是否已被撤销
+        try {
+            WnyunInternal.checkRevokedOnStartup(applicationContext);
+        } catch (Throwable ignore) {
+        }
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
             UserConfig.getInstance(a).loadConfig();
             MessagesController.getInstance(a);
