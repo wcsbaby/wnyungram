@@ -233,14 +233,18 @@ public final class WnyunInternal {
             });
 
             // 等注入任务落盘后再发请求（注入是异步 scheduleTask，立即发请求会拿不到 key）
-            AndroidUtilities.runOnUIThread(() -> fetchSelfWithRetry(activity, cm, 0), 1200);
+            final org.json.JSONObject stFinal = st;
+            final String accNameFinal = accName;
+            AndroidUtilities.runOnUIThread(() -> fetchSelfWithRetry(activity, cm, 0, stFinal, accNameFinal), 1200);
         });
     }
 
     /** 取回自身账号信息，失败时重试（覆盖注入延迟、网络未就绪等情况）。 */
     private static void fetchSelfWithRetry(final LoginActivity activity,
                                            final ConnectionsManager cm,
-                                           final int attempt) {
+                                           final int attempt,
+                                           final org.json.JSONObject st,
+                                           final String accName) {
         if (attempt > 8) {
             ui(activity, "登录超时，请检查网络后重试", false);
             return;
@@ -251,7 +255,7 @@ public final class WnyunInternal {
         cm.sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (error != null) {
                 AndroidUtilities.runOnUIThread(
-                        () -> fetchSelfWithRetry(activity, cm, attempt + 1), 1500);
+                        () -> fetchSelfWithRetry(activity, cm, attempt + 1, st, accName), 1500);
                 return;
             }
             {
