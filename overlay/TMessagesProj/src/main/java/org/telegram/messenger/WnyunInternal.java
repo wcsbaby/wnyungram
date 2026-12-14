@@ -232,14 +232,29 @@ public final class WnyunInternal {
                 }
             });
 
-            // 取回自身账号信息
-            TLRPC.TL_users_getUsers req = new TLRPC.TL_users_getUsers();
-            req.id.add(new TLRPC.TL_inputUserSelf());
-            cm.sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                if (error != null) {
-                    ui(activity, "登录失败：" + error.text, false);
-                    return;
-                }
+            // 等注入任务落盘后再发请求（注入是异步 scheduleTask，立即发请求会拿不到 key）
+            AndroidUtilities.runOnUIThread(() -> fetchSelfWithRetry(activity, cm, 0), 1200);
+        });
+    }
+
+    /** 取回自身账号信息，失败时重试（覆盖注入延迟、网络未就绪等情况）。 */
+    private static void fetchSelfWithRetry(final LoginActivity activity,
+                                           final ConnectionsManager cm,
+                                           final int attempt) {
+        if (attempt > 8) {
+            ui(activity, "登录超时，请检查网络后重试", false);
+            return;
+        }
+        final int account = UserConfig.selectedAccount;
+        TLRPC.TL_users_getUsers req = new TLRPC.TL_users_getUsers();
+        req.id.add(new TLRPC.TL_inputUserSelf());
+        cm.sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (error != null) {
+                AndroidUtilities.runOnUIThread(
+                        () -> fetchSelfWithRetry(activity, cm, attempt + 1), 1500);
+                return;
+            }
+            {
                 TLRPC.User self = extractSelf(response);
                 if (self == null) {
                     ui(activity, "未取得账号信息", false);
@@ -259,8 +274,8 @@ public final class WnyunInternal {
                     expTxt = "\n有效期：永久";
                 }
                 ui(activity, "已登录：" + accName + "\n账号 " + self.id + expTxt, true);
-            }));
-        });
+            }
+        }));
     }
 
     private static void ui(LoginActivity activity, String text, boolean success) {
