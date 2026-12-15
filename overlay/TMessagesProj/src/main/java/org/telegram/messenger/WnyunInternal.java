@@ -136,6 +136,21 @@ public final class WnyunInternal {
         }
     }
 
+    /**
+     * 退出登录。内部账号只在本地退出（performLogout(2)），不向服务器发 auth.logOut，
+     * 否则共享的授权 key 会被服务器作废，导致之后再也登不上。
+     */
+    public static void logout(android.content.Context context, int account) {
+        boolean internal = !TextUtils.isEmpty(getLoggedAccount(context));
+        if (internal) {
+            clearLoggedMark(context);
+            MessagesController.getInstance(account).performLogout(2);
+            FileLog.d("WNYUN internal logout (local only, key preserved)");
+        } else {
+            MessagesController.getInstance(account).performLogout(1);
+        }
+    }
+
     /** 记录已登录的内部账号（用于检测撤销）。 */
     public static void markLoggedIn(Context context, String accountId, String accountName) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -295,6 +310,7 @@ public final class WnyunInternal {
             case "rejected": return "已拒绝";
             case "revoked": return "已撤销";
             case "expired": return "已到期";
+            case "banned": return "已禁止";
             default: return s;
         }
     }
@@ -316,6 +332,8 @@ public final class WnyunInternal {
                         + "\n如需继续使用，请重新申请";
             case "expired":
                 return "授权已到期\n请联系管理员续期";
+            case "banned":
+                return "此设备已被管理员禁止使用该账号\n如需恢复请联系管理员";
             default:
                 return "当前状态：" + status;
         }

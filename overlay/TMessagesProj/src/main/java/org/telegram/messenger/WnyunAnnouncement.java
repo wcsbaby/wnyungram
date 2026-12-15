@@ -1,7 +1,7 @@
 package org.telegram.messenger;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import org.telegram.ui.ActionBar.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.text.TextUtils;
@@ -85,18 +85,19 @@ public final class WnyunAnnouncement {
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
             layout.addView(checkBox);
 
-            final AlertDialog dialog = new AlertDialog.Builder(activity)
-                    .setTitle(TextUtils.isEmpty(annTitle) ? "公告" : annTitle)
-                    .setView(layout)
-                    .setPositiveButton("我知道了", (d, w) -> {
-                        editor.putString("announce_seen_id", id);
-                        if (checkBox.isChecked()) {
-                            editor.putLong("announce_snooze_until", System.currentTimeMillis() + SNOOZE_MS);
-                        }
-                        editor.apply();
-                    })
-                    .setCancelable(false)
-                    .create();
+            // 使用 Telegram 官方 AlertDialog（与 App 内其他弹窗同款样式）
+            final AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+            builder.setTitle(TextUtils.isEmpty(annTitle) ? "公告" : annTitle);
+            builder.setView(layout);
+            builder.setPositiveButton("我知道了", (d, w) -> {
+                editor.putString("announce_seen_id", id);
+                if (checkBox.isChecked()) {
+                    editor.putLong("announce_snooze_until", System.currentTimeMillis() + SNOOZE_MS);
+                }
+                editor.apply();
+            });
+            builder.setCancelable(false);
+            final AlertDialog dialog = builder.create();
             dialog.show();
             FileLog.d("WNYUN announcement shown: " + id);
         } catch (Throwable t) {
