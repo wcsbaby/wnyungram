@@ -96,8 +96,9 @@ public final class WnyunAnnouncement {
                 }
                 editor.apply();
             });
-            builder.setCancelable(false);
             final AlertDialog dialog = builder.create();
+            dialog.setCanceledOnTouchOutside(false);
+            dialog.setCancelable(false);
             dialog.show();
             FileLog.d("WNYUN announcement shown: " + id);
         } catch (Throwable t) {
