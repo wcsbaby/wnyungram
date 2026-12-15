@@ -878,8 +878,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     /** WNYUN: 内部账号禁止修改设置时的提示 */
     private void showWnyunBlocked() {
-        BulletinFactory.of(SettingsActivity.this)
-                .createSimpleBulletin(R.raw.chats_infotip, "使用内部账号禁止更改")
+        if (getParentActivity() == null) {
+            return;
+        }
+        new AlertDialog.Builder(getParentActivity())
+                .setTitle("提示")
+                .setMessage("使用内部账号禁止更改")
+                .setPositiveButton("知道了", null)
                 .show();
     }
 
