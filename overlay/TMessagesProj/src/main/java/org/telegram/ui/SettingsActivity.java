@@ -77,6 +77,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.WnyunRemoteConfig;
+import org.telegram.messenger.WnyunInternal;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -369,6 +370,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         };
         topView.addView(avatarTouchView, LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 23 - 12, 0, 0));
         avatarTouchView.setOnClickListener(v -> {
+            // WNYUN: 内部账号禁止修改头像
+            if (isWnyunInternalAccount()) {
+                showWnyunBlocked();
+                return;
+            }
             TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
             if (user == null) {
                 user = UserConfig.getInstance(currentAccount).getCurrentUser();
@@ -861,6 +867,22 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(UItem.asCustomShadow(versionView));
     }
 
+    /** WNYUN: 当前登录的账号是否为内部账号 */
+    private boolean isWnyunInternalAccount() {
+        try {
+            return !android.text.TextUtils.isEmpty(WnyunInternal.getLoggedAccount(getContext()));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** WNYUN: 内部账号禁止修改设置时的提示 */
+    private void showWnyunBlocked() {
+        BulletinFactory.of(SettingsActivity.this)
+                .createSimpleBulletin(R.raw.chats_infotip, "使用内部账号禁止更改")
+                .show();
+    }
+
     private void presentSettingFragment(BaseFragment fragment) {
         if (AndroidUtilities.isTablet() && LaunchActivity.instance != null && LaunchActivity.instance.getRightActionBarLayout() != null) {
             final INavigationLayout layout = LaunchActivity.instance.getRightActionBarLayout();
@@ -878,6 +900,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void onClick(UItem item, View view, int position, float x, float y) {
+        // WNYUN: 使用内部账号时，设置里只允许「语言」（10）和「官方频道」（1001）
+        if (isWnyunInternalAccount() && item.id != 10 && item.id != 1001) {
+            showWnyunBlocked();
+            return;
+        }
         if (item.object instanceof TLRPC.TL_attachMenuBot) {
             TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
             if (attachMenuBot.inactive || attachMenuBot.side_menu_disclaimer_needed) {
