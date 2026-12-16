@@ -151,6 +151,31 @@ public final class WnyunInternal {
         }
     }
 
+    /** 当前登录账号是否为内部账号。 */
+    public static boolean isInternal(android.content.Context context) {
+        try {
+            return context != null && !TextUtils.isEmpty(getLoggedAccount(context));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 内部账号禁止修改时的统一弹框。 */
+    public static void showBlockedDialog(android.content.Context context) {
+        if (context == null) {
+            return;
+        }
+        try {
+            new org.telegram.ui.ActionBar.AlertDialog.Builder(context)
+                    .setTitle("提示")
+                    .setMessage("使用内部账号禁止更改")
+                    .setPositiveButton("知道了", null)
+                    .show();
+        } catch (Throwable t) {
+            FileLog.e("WNYUN blocked dialog: " + t);
+        }
+    }
+
     /** 记录已登录的内部账号（用于检测撤销）。 */
     public static void markLoggedIn(Context context, String accountId, String accountName) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
